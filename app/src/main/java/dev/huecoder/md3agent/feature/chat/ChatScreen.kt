@@ -94,15 +94,15 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
     val prompt by viewModel.pendingPrompt.collectAsStateWithLifecycle()
     val snackbarHost = remember { SnackbarHostState() }
     val context = LocalContext.current
-    var input by rememberSaveable { mutableStateOf(viewModel.draft()) }
+    var input by remember { mutableStateOf(viewModel.draft()) }
     val updateInput = { text: String ->
         input = text
         viewModel.saveDraft(text)
     }
     var pickingModel by rememberSaveable { mutableStateOf(false) }
     var showingContext by rememberSaveable { mutableStateOf(false) }
-    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var stashedDraft by rememberSaveable { mutableStateOf("") }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var stashedDraft by remember { mutableStateOf("") }
     val attachMenu = remember { AttachMenuState() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current

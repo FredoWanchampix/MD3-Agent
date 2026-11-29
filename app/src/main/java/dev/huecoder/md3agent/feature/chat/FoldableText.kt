@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,7 +45,9 @@ fun FoldableText(text: String, stateKey: String, fadeColor: Color, modifier: Mod
     val foldTo = lineHeight * FOLD_TO_LINES
     val fadeHeight = lineHeight * FADE_LINES
     var expanded by rememberSaveable(stateKey) { mutableStateOf(false) }
-    var foldable by rememberSaveable(stateKey, text) { mutableStateOf(false) }
+    // `text` can be huge. Never feed it into rememberSaveable, otherwise it ends up in the Activity saved state
+    // and can crash with TransactionTooLargeException.
+    var foldable by remember(stateKey) { mutableStateOf(false) }
     val reveal = animateReveal(expanded)
     Column(modifier) {
         Box(

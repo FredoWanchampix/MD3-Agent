@@ -23,7 +23,7 @@ data class ChatSummary(
     val agentId: String? = null,
 )
 
-data class AttachedFiles(val role: MessageRole, val attachmentsJson: String, val createdAt: Long)
+data class AttachedFiles(val role: MessageRole, val attachmentsJson: String?, val createdAt: Long)
 
 data class MessageNode(val id: String, val parentId: String?, val createdAt: Long)
 
@@ -36,12 +36,56 @@ data class MessageHit(
     val content: String,
 )
 
+/** id + attachmentsJson, used for attachment garbage collection. */
+data class MessageAttachmentRef(val id: String, val attachmentsJson: String?)
+
+/**
+ * Lightweight projection of a message row that excludes every large TEXT column.
+ *
+ * Android's [android.database.CursorWindow] has a hard per-row size limit (~2 MB). A message whose
+ * `content`, `reasoning`, `toolCallsJson`, `attachmentsJson` or `reasoningTraceJson` exceeds that
+ * limit makes `SELECT m.*` throw [android.database.sqlite.SQLiteBlobTooBigException] and crashes
+ * the app the moment the chat is opened. The UI/conversation layers read [MessageMeta] first
+ * (always small) and fetch the heavy columns through [MessagePayloadLoader], which streams the one
+ * column that can actually exceed the window (`reasoningTraceJson`) in fixed-size SQL `substr`
+ * chunks. This keeps the public [MessageEntity] contract intact for arbitrarily large messages.
+ */
+data class MessageMeta(
+    val id: String,
+    val chatId: String,
+    val role: MessageRole,
+    val status: MessageStatus,
+    val createdAt: Long,
+    val modelId: String?,
+    val toolCallId: String?,
+    val finishedAt: Long?,
+    val promptTokens: Int?,
+    val completionTokens: Int?,
+    val cachedTokens: Int?,
+    val parentId: String?,
+)
+
+/** All large message columns except `reasoningTraceJson` (max observed ~503 KB, window-safe). */
+data class MessagePayload(
+    val id: String,
+    val content: String,
+    val reasoning: String?,
+    val toolCallsJson: String?,
+    val attachmentsJson: String?,
+    val errorText: String?,
+    val contextNote: String?,
+)
+
+data class MessageTrace(val id: String, val reasoningTraceJson: String?)
+
+data class TraceLength(val id: String, val len: Int)
+
 @Dao
 interface ChatDao {
     @Query(
         """
         SELECT c.id, c.title, c.updatedAt, c.modelId, c.folderId, c.iconKey, c.colorKey, c.shapeKey, c.archivedAt, c.trashedAt, c.agentId,
-            (SELECT m.content FROM messages m
+            (SELECT substr(m.content, 1, 200) FROM messages m
              WHERE m.chatId = c.id AND m.role IN ('USER', 'ASSISTANT') AND m.content != ''
              ORDER BY m.createdAt DESC LIMIT 1) AS lastMessage
         FROM chats c
@@ -76,10 +120,10 @@ interface ChatDao {
         WHERE id = :id
         """,
     )
-    suspend fun applyGeneratedLabel(id: String, title: String, iconKey: String, colorKey: String, shapeKey: String)
+    suspend fun applyGeneratedLabel(id: String, title: String, iconKey: String?, colorKey: String?, shapeKey: String?)
 
     @Query("UPDATE chats SET iconKey = :iconKey, colorKey = :colorKey, shapeKey = :shapeKey WHERE id = :id")
-    suspend fun setLook(id: String, iconKey: String, colorKey: String, shapeKey: String)
+    suspend fun setLook(id: String, iconKey: String?, colorKey: String?, shapeKey: String?)
 
     @Query("UPDATE chats SET folderId = :folderId WHERE id IN (:ids)")
     suspend fun moveToFolder(ids: List<String>, folderId: String?)
@@ -125,7 +169,7 @@ interface ChatDao {
 
     @Query(
         """
-        SELECT m.id AS messageId, m.chatId, c.title AS chatTitle, m.role, m.createdAt, m.content
+        SELECT m.id AS messageId, m.chatId, c.title AS chatTitle, m.role, m.createdAt, substr(m.content, 1, 8000) AS content
         FROM messages m JOIN chats c ON c.id = m.chatId
         WHERE c.trashedAt IS NULL AND m.role IN ('USER', 'ASSISTANT') AND m.content GLOB :query
         ORDER BY m.createdAt DESC
@@ -150,28 +194,37 @@ interface FolderDao {
     suspend fun delete(id: String)
 }
 
-private const val ACTIVE_PATH = """
+/**
+ * Recursive walk of the active branch selecting ONLY the small columns. Heavy TEXT columns are
+ * loaded afterwards via [MessagePayloadLoader]. See [MessageMeta] for the rationale.
+ */
+private const val ACTIVE_PATH_META = """
     WITH RECURSIVE path(id, parentId, depth) AS (
         SELECT m.id, m.parentId, 0 FROM messages m WHERE m.id = (SELECT leafId FROM chats WHERE id = :chatId)
         UNION ALL
         SELECT m.id, m.parentId, path.depth + 1 FROM messages m JOIN path ON m.id = path.parentId
     )
-    SELECT m.* FROM messages m JOIN path ON m.id = path.id ORDER BY path.depth DESC
+    SELECT m.id, m.chatId, m.role, m.status, m.createdAt, m.modelId, m.toolCallId, m.finishedAt,
+           m.promptTokens, m.completionTokens, m.cachedTokens, m.parentId
+    FROM messages m JOIN path ON m.id = path.id ORDER BY path.depth DESC
 """
+
+private const val META_COLUMNS =
+    "id, chatId, role, status, createdAt, modelId, toolCallId, finishedAt, promptTokens, completionTokens, cachedTokens, parentId"
 
 @Dao
 abstract class MessageDao {
-    @Query(ACTIVE_PATH)
-    abstract fun observePath(chatId: String): Flow<List<MessageEntity>>
+    @Query(ACTIVE_PATH_META)
+    abstract fun observePathMeta(chatId: String): Flow<List<MessageMeta>>
 
-    @Query(ACTIVE_PATH)
-    abstract suspend fun path(chatId: String): List<MessageEntity>
+    @Query(ACTIVE_PATH_META)
+    abstract suspend fun pathMeta(chatId: String): List<MessageMeta>
 
-    @Query("SELECT * FROM messages WHERE chatId = :chatId")
-    abstract suspend fun all(chatId: String): List<MessageEntity>
+    @Query("SELECT $META_COLUMNS FROM messages WHERE chatId = :chatId")
+    abstract suspend fun allMeta(chatId: String): List<MessageMeta>
 
-    @Query("SELECT * FROM messages WHERE id = :id")
-    abstract suspend fun get(id: String): MessageEntity?
+    @Query("SELECT $META_COLUMNS FROM messages WHERE id = :id")
+    abstract suspend fun getMeta(id: String): MessageMeta?
 
     @Query("SELECT id, parentId, createdAt FROM messages WHERE chatId = :chatId AND role = 'USER'")
     abstract fun observeUserNodes(chatId: String): Flow<List<MessageNode>>
@@ -182,8 +235,45 @@ abstract class MessageDao {
     @Query("SELECT leafId FROM chats WHERE id = :chatId")
     abstract suspend fun leafOf(chatId: String): String?
 
-    @Query("SELECT attachmentsJson FROM messages WHERE attachmentsJson IS NOT NULL")
-    abstract suspend fun attachmentLists(): List<String>
+    // ---- Large-column loading (window-safe). See MessagePayloadLoader. ----
+
+    /** All large columns except reasoningTraceJson. Max observed ~503 KB/row, window-safe. */
+    @Query("SELECT id, content, reasoning, toolCallsJson, attachmentsJson, errorText, contextNote FROM messages WHERE id IN (:ids)")
+    abstract suspend fun payloads(ids: List<String>): List<MessagePayload>
+
+    /** Per-row length of reasoningTraceJson, to decide which rows must be chunked. */
+    @Query("SELECT id, COALESCE(length(reasoningTraceJson), 0) AS len FROM messages WHERE id IN (:ids) AND reasoningTraceJson IS NOT NULL")
+    abstract suspend fun traceLengths(ids: List<String>): List<TraceLength>
+
+    /** Whole reasoningTraceJson for rows known to be under the window limit. */
+    @Query("SELECT id, reasoningTraceJson FROM messages WHERE id IN (:ids)")
+    abstract suspend fun traces(ids: List<String>): List<MessageTrace>
+
+    /**
+     * reasoningTraceJson split into :chunk-character pieces via substr, so a multi-megabyte trace
+     * never lands in a single CursorWindow row. Reassemble with joinToString("").
+     */
+    @Query(
+        """
+        WITH RECURSIVE
+        src AS (SELECT reasoningTraceJson AS t FROM messages WHERE id = :id),
+        chunks(off) AS (
+            SELECT 1
+            UNION ALL
+            SELECT off + :chunk FROM chunks, src WHERE off + :chunk <= length(src.t)
+        )
+        SELECT substr(src.t, chunks.off, :chunk) FROM chunks, src ORDER BY chunks.off
+        """,
+    )
+    abstract suspend fun traceChunks(id: String, chunk: Int): List<String>
+
+    // ---- Attachment references ----
+
+    @Query("SELECT id, attachmentsJson FROM messages WHERE attachmentsJson IS NOT NULL")
+    abstract suspend fun attachmentLists(): List<MessageAttachmentRef>
+
+    @Query("SELECT id, attachmentsJson FROM messages WHERE chatId = :chatId AND attachmentsJson IS NOT NULL")
+    abstract suspend fun attachmentRefs(chatId: String): List<MessageAttachmentRef>
 
     @Upsert
     abstract suspend fun upsert(message: MessageEntity)

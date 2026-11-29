@@ -10,6 +10,7 @@ import dev.huecoder.md3agent.data.db.FolderEntity
 import dev.huecoder.md3agent.data.db.MessageDao
 import dev.huecoder.md3agent.data.db.MessageEntity
 import dev.huecoder.md3agent.data.db.MessageHit
+import dev.huecoder.md3agent.data.db.MessagePayloadLoader
 import dev.huecoder.md3agent.data.db.MessageRole
 import dev.huecoder.md3agent.data.db.MessageStatus
 import dev.huecoder.md3agent.data.db.TitleSource
@@ -19,6 +20,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
+
 import java.util.UUID
 
 data class ChatBranch(val messages: List<MessageEntity>, val versions: Map<String, MessageVersions>)
@@ -31,6 +34,14 @@ class ChatRepository(
     private val drafts: ChatDrafts,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    /**
+     * Reassembles full [MessageEntity] rows from window-safe projections. Reading a message with
+     * `SELECT *` crashes ([android.database.sqlite.SQLiteBlobTooBigException]) once a single row
+     * exceeds Android's ~2 MB CursorWindow, which a long reasoning trace can do. See
+     * [MessagePayloadLoader].
+     */
+    private val payloadLoader = MessagePayloadLoader(messageDao)
+
     fun observeSummaries(): Flow<List<ChatSummary>> = chatDao.observeSummaries()
 
     fun observeFolders(): Flow<List<FolderEntity>> = folderDao.observeAll()
@@ -45,14 +56,22 @@ class ChatRepository(
 
     fun observeChat(chatId: String): Flow<ChatEntity?> = chatDao.observe(chatId)
 
+    /**
+     * The chat UI never renders `reasoningTraceJson` (it is replay data for the model), so the
+     * observable branch loads metadata + UI payload only. This both avoids the oversized-row crash
+     * and keeps a multi-megabyte trace string off the UI thread.
+     */
     fun observeBranch(chatId: String): Flow<ChatBranch> =
-        combine(messageDao.observePath(chatId), messageDao.observeUserNodes(chatId)) { messages, userNodes ->
-            ChatBranch(messages, MessageBranches.versions(userNodes))
-        }
+        messageDao.observePathMeta(chatId)
+            .mapLatest { metas -> payloadLoader.loadForUi(metas) }
+            .combine(messageDao.observeUserNodes(chatId)) { messages, userNodes ->
+                ChatBranch(messages, MessageBranches.versions(userNodes))
+            }
 
     suspend fun chat(chatId: String): ChatEntity? = chatDao.get(chatId)
 
-    suspend fun history(chatId: String): List<MessageEntity> = messageDao.path(chatId)
+    /** Full history including `reasoningTraceJson` — used to build the model prompt and replay thinking. */
+    suspend fun history(chatId: String): List<MessageEntity> = payloadLoader.loadFull(messageDao.pathMeta(chatId))
 
     suspend fun createChat(title: String, selection: ModelSelection, agentId: String): ChatEntity {
         val now = clock()
@@ -86,7 +105,8 @@ class ChatRepository(
         append(newMessage(chatId, MessageRole.ASSISTANT, content = "", MessageStatus.STREAMING, modelId))
 
     suspend fun editUserMessage(messageId: String, text: String, added: List<Attachment>): MessageEntity? {
-        val original = messageDao.get(messageId) ?: return null
+        val meta = messageDao.getMeta(messageId) ?: return null
+        val original = payloadLoader.loadFull(listOf(meta)).first()
         val content = text.trim()
         val attached = Attachment.decode(original.attachmentsJson) + added
         if (added.isEmpty() && content == original.content) return null
@@ -107,7 +127,7 @@ class ChatRepository(
 
     suspend fun fork(chatId: String, replyId: String, title: String): ChatEntity? {
         val source = chatDao.get(chatId) ?: return null
-        val kept = MessageBranches.upToReply(messageDao.path(chatId), replyId) ?: return null
+        val kept = MessageBranches.upToReply(history(chatId), replyId) ?: return null
         val forkId = UUID.randomUUID().toString()
         val copies = MessageBranches.copyTo(forkId, kept)
         val now = clock()
@@ -144,10 +164,11 @@ class ChatRepository(
     }
 
     suspend fun truncateAfter(message: MessageEntity) {
-        val dropped = messageDao.path(message.chatId).dropWhile { it.id != message.id }.drop(1)
+        val metas = messageDao.pathMeta(message.chatId)
+        val dropped = metas.dropWhile { it.id != message.id }.drop(1)
         if (dropped.isEmpty()) return
         messageDao.cut(message.chatId, message.id, dropped.map { it.id }, clock())
-        releaseUnused(dropped.flatMap { Attachment.decode(it.attachmentsJson) })
+        releaseUnused(payloadLoader.loadForUi(dropped).flatMap { Attachment.decode(it.attachmentsJson) })
     }
 
     suspend fun rename(chatId: String, title: String) = chatDao.rename(chatId, title)
@@ -195,7 +216,7 @@ class ChatRepository(
     suspend fun purgeExpiredTrash() = deleteForever(chatDao.trashedBefore(clock() - TRASH_RETENTION_MS))
 
     private suspend fun delete(chatId: String) {
-        val attached = messageDao.all(chatId).flatMap { Attachment.decode(it.attachmentsJson) } + drafts.read(chatId).attachments
+        val attached = messageDao.attachmentRefs(chatId).flatMap { Attachment.decode(it.attachmentsJson) } + drafts.read(chatId).attachments
         chatDao.delete(chatId)
         drafts.forget(chatId)
         releaseUnused(attached)
@@ -203,7 +224,7 @@ class ChatRepository(
 
     private suspend fun releaseUnused(candidates: List<Attachment>) {
         if (candidates.isEmpty()) return
-        val inUse = messageDao.attachmentLists().flatMapTo(HashSet()) { json -> Attachment.decode(json).map(Attachment::id) }
+        val inUse = messageDao.attachmentLists().flatMapTo(HashSet()) { ref -> Attachment.decode(ref.attachmentsJson).map(Attachment::id) }
         attachments.delete(candidates.filter { it.id !in inUse })
     }
 
