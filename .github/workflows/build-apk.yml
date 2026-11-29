@@ -1,9 +1,9 @@
 name: build-apk
 
+# Сборка запускается ТОЛЬКО отдельно (workflow_dispatch), как build.yml в форке v2rayNG:
+# пуш фиксирует коммит, а сборка стартует вторым, независимым действием.
+# Это не триггерится на push, чтобы пуш и прогон не сливались в одно событие.
 on:
-  push:
-    branches:
-      - '**'
   workflow_dispatch:
 
 permissions:
@@ -28,12 +28,12 @@ jobs:
       - name: Unit tests and debug build
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
 
-      - name: Show the APK
+      - name: Rename the apk
         run: |
           ls -la app/build/outputs/apk/debug/
           cp app/build/outputs/apk/debug/app-debug.apk md3-agent-fix-large-messages.apk
 
-      - name: Upload the APK
+      - name: Upload the apk
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: md3-agent-fix-large-messages
