@@ -25,7 +25,7 @@ class MessageLoadPlanTest {
     }
 
     @Test
-    fun `a 2.2 MB trace is oversized, not batch-safe`() {
+    fun `a 2 MB trace is oversized and not batch-safe`() {
         val plan = MessageLoadPlan.classify(listOf(row("big", trace = 2_212_159), row("small", content = 300)))
         assertEquals(listOf("small"), plan.safeIds)
         assertEquals(listOf("big"), plan.oversizedIds)
