@@ -158,10 +158,30 @@ private fun TableCell(content: String, cell: ASTNode?, style: TextStyle, backgro
 private class GridMeasurePolicy(val lines: Int, val columns: Int, val available: Int, val minColumn: Int, val maxColumn: Int) : MeasurePolicy {
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val widths = columnWidths(measurables)
-        val heights = List(lines) { line -> widths.indices.maxOf { column -> measurables[line * columns + column].minIntrinsicHeight(widths[column]) } }
-        val placeables = measurables.mapIndexed { index, measurable -> measurable.measure(Constraints.fixed(widths[index % columns], heights[index / columns])) }
+        // Per-row plan: a row whose height Compose can represent keeps the exact fixed height, so
+        // cells stretch and rules line up exactly as before. A pathologically tall row falls back to
+        // natural heights instead of crashing the layout pass. See TableRows.
+        val plans = List(lines) { line ->
+            TableRows.plan(widths.indices.map { column -> measurables[line * columns + column].minIntrinsicHeight(widths[column]) })
+        }
+        val placeables = measurables.mapIndexed { index, measurable ->
+            val plan = plans[index / columns]
+            val width = widths[index % columns]
+            if (plan.fixed) {
+                measurable.measure(Constraints.fixed(width, plan.heights[index % columns]))
+            } else {
+                // minHeight stays 0 and maxHeight unbounded, so createConstraints packs the small
+                // minHeight and cannot overflow regardless of how tall the cell really is.
+                measurable.measure(Constraints(minWidth = width, maxWidth = width))
+            }
+        }
+        val rowHeights = IntArray(lines)
+        placeables.forEachIndexed { index, placeable ->
+            val line = index / columns
+            if (placeable.height > rowHeights[line]) rowHeights[line] = placeable.height
+        }
         val xs = widths.runningFold(0, Int::plus)
-        val ys = heights.runningFold(0, Int::plus)
+        val ys = rowHeights.toList().runningFold(0, Int::plus)
         return layout(xs.last(), ys.last()) {
             placeables.forEachIndexed { index, placeable -> placeable.place(xs[index % columns], ys[index / columns]) }
         }

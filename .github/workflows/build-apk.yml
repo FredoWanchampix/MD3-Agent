@@ -1,12 +1,43 @@
-name: build-apk
+name: Build APK
 
-# Сборка запускается ТОЛЬКО отдельно (workflow_dispatch), как build.yml в форке v2rayNG:
-# пуш фиксирует коммит, а сборка стартует вторым, независимым действием.
+# Dispatch-only, как build.yml в форке v2rayNG: push фиксирует коммит (см. validate.yml),
+# а сборка и публикация запускаются отдельным, независимым действием.
+#   release_channel=none       -> собрать и прогнать тесты, ничего не публиковать
+#   release_channel=prerelease -> опубликовать бету (флаг prerelease, Latest НЕ двигается)
+#   release_channel=stable     -> опубликовать стабильный релиз и отметить его Latest
 on:
   workflow_dispatch:
+    inputs:
+      release_channel:
+        description: "Канал публикации"
+        required: false
+        type: choice
+        default: "none"
+        options:
+          - none
+          - stable
+          - prerelease
+      version_bump:
+        description: "Поднять версию перед публикацией (по умолчанию — версия из build.gradle.kts)"
+        required: false
+        type: choice
+        default: "none"
+        options:
+          - none
+          - patch
+          - minor
+          - major
+      release_tag:
+        description: "Явный тег релиза (перекрывает канал)"
+        required: false
+        type: string
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -17,6 +48,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
 
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
         with:
@@ -24,30 +58,298 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      # Секретов подписи huecoder в форке нет, поэтому генерируем одноразовый ключ.
-      # Это даёт МИНИФИЦИРОВАННЫЙ release (isMinifyEnabled + isShrinkResources),
-      # а не раздутый debug. Подпись не важна для владельца (установка через root).
-      - name: Make a throwaway signing key
+      # ------------------------------------------------------------------
+      # Версия и тег — как в v2rayNG: версия берётся из build.gradle.kts и
+      # меняется ТОЛЬКО по явной команде (version_bump) или явным тегом.
+      # ------------------------------------------------------------------
+      - name: Prepare release version and tag
+        id: prepare
         run: |
+          set -euo pipefail
+          CHANNEL="${{ inputs.release_channel || 'none' }}"
+          BUMP="${{ inputs.version_bump || 'none' }}"
+          EXPLICIT_TAG="${{ inputs.release_tag || '' }}"
+          GRADLE="app/build.gradle.kts"
+
+          CUR_VER="$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$GRADLE" | head -n1)"
+          CUR_CODE="$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$GRADLE" | head -n1)"
+          [ -n "$CUR_VER" ] || { echo "::error::cannot read versionName"; exit 1; }
+          [ -n "$CUR_CODE" ] || { echo "::error::cannot read versionCode"; exit 1; }
+          echo "Текущая версия в ветке: $CUR_VER (versionCode $CUR_CODE)"
+
+          bump_version() {
+            local v="$1" how="$2" a b c
+            IFS=. read -r a b c <<EOF
+          $v
+          EOF
+            case "$how" in
+              major) echo "$((a + 1)).0.0" ;;
+              minor) echo "$a.$((b + 1)).0" ;;
+              patch) echo "$a.$b.$((c + 1))" ;;
+              *)     echo "$v" ;;
+            esac
+          }
+
+          if [ "$CHANNEL" = "none" ] && [ -z "$EXPLICIT_TAG" ]; then
+            {
+              echo "release_tag="
+              echo "prerelease=false"
+              echo "version=$CUR_VER"
+              echo "version_code=$CUR_CODE"
+            } >> "$GITHUB_OUTPUT"
+            echo "Канал не выбран: собираем без публикации."
+            exit 0
+          fi
+
+          NEW_VER="$(bump_version "$CUR_VER" "$BUMP")"
+          if [ "$BUMP" = "none" ]; then NEW_CODE="$CUR_CODE"; else NEW_CODE=$((CUR_CODE + 1)); fi
+
+          if [ -n "$EXPLICIT_TAG" ]; then
+            TAG="$EXPLICIT_TAG"
+            PRE="false"
+            case "$EXPLICIT_TAG" in
+              *beta*|*alpha*|*rc*|*-pre*) PRE="true" ;;
+            esac
+            TAG_VER="$(printf '%s' "$TAG" | sed -e 's/^v//' -e 's/-.*$//')"
+            if printf '%s' "$TAG_VER" | grep -qE '^[0-9]+(\.[0-9]+)+$'; then
+              NEW_VER="$TAG_VER"
+            else
+              echo "::error::Не удалось прочитать точечную версию из тега '${TAG}' (получилось '${TAG_VER}'). Пример: v0.9.7 или v0.9.7-beta.1."
+              exit 1
+            fi
+          elif [ "$CHANNEL" = "prerelease" ]; then
+            TAG="v${NEW_VER}-fork.$(date -u +%Y%m%d-%H%M%S)"
+            PRE="true"
+          else
+            TAG="v${NEW_VER}-fork"
+            PRE="false"
+          fi
+
+          git fetch --tags --force origin >/dev/null 2>&1 || true
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "::error::Тег ${TAG} уже существует. Выберите version_bump=patch/minor/major или другой release_tag."
+            exit 1
+          fi
+
+          # Версию в build.gradle.kts правим только при явном bump: APK должен
+          # сообщать ту же версию, под которой публикуется.
+          # Правим версию только в рабочем каталоге раннера: APK соберётся с ней,
+          # а в ветку bump коммитится ПОСЛЕ публикации (шаг ниже). Иначе тег релиза
+          # указывал бы на коммит до bump, и история разъезжалась бы с релизом.
+          if [ "$BUMP" != "none" ]; then
+            sed -i -E "s/^([[:space:]]*versionCode[[:space:]]*=[[:space:]]*)[0-9]+/\1${NEW_CODE}/" "$GRADLE"
+            sed -i -E "s/^([[:space:]]*versionName[[:space:]]*=[[:space:]]*)\"[^\"]*\"/\1\"${NEW_VER}\"/" "$GRADLE"
+            echo "bump_pending=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "bump_pending=false" >> "$GITHUB_OUTPUT"
+          fi
+          grep -nE "^[[:space:]]*version(Code|Name)" "$GRADLE" | head
+
+          {
+            echo "release_tag=$TAG"
+            echo "prerelease=$PRE"
+            echo "version=$NEW_VER"
+            echo "version_code=$NEW_CODE"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "## Релиз"
+            echo
+            echo "- Тег: \`$TAG\`"
+            echo "- Версия: \`$NEW_VER\` (versionCode $NEW_CODE)"
+            echo "- Канал: \`${CHANNEL:-explicit}\` -> prerelease=$PRE"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Будет опубликован $TAG как версия $NEW_VER (prerelease=$PRE)"
+
+      # ------------------------------------------------------------------
+      # Секретов подписи huecoder в форке нет, поэтому используется ключ из
+      # Secrets, если он есть, иначе одноразовый ключ, сгенерированный здесь.
+      # В обоих случаях собирается МИНИФИЦИРОВАННЫЙ release, а не debug.
+      # ------------------------------------------------------------------
+      - name: Restore or generate the signing key
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.APP_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.APP_KEYSTORE_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.APP_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
           mkdir -p keystore
-          keytool -genkeypair -v -keystore keystore/release.jks -alias md3fork \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass md3forkpass -keypass md3forkpass \
-            -dname "CN=MD3 Fork, OU=build, O=fork, L=NA, ST=NA, C=US"
-          printf 'storeFile=keystore/release.jks\nstorePassword=md3forkpass\nkeyAlias=md3fork\nkeyPassword=md3forkpass\n' > keystore/keystore.properties
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${KEYSTORE_PASSWORD:-}" ] && [ -n "${KEY_ALIAS:-}" ] && [ -n "${KEY_PASSWORD:-}" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > keystore/release.jks
+            {
+              printf 'storeFile=keystore/release.jks\n'
+              printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
+              printf 'keyAlias=%s\n' "$KEY_ALIAS"
+              printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+            } > keystore/keystore.properties
+            echo "owner_key=true" >> "$GITHUB_OUTPUT"
+            echo "Используется релизный ключ владельца из Secrets."
+          else
+            keytool -genkeypair -v -keystore keystore/release.jks -alias md3fork \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass md3forkpass -keypass md3forkpass \
+              -dname "CN=MD3 Fork, OU=build, O=fork, L=NA, ST=NA, C=US" >/dev/null 2>&1
+            printf 'storeFile=keystore/release.jks\nstorePassword=md3forkpass\nkeyAlias=md3fork\nkeyPassword=md3forkpass\n' > keystore/keystore.properties
+            echo "owner_key=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Секретов подписи нет — собрано одноразовым ключом CI. APK устанавливается, но поверх другой подписи потребуется удаление."
+          fi
 
       - name: Unit tests and minified release build
         run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
 
-      - name: Show and rename the apk
-        run: |
-          ls -la app/build/outputs/apk/release/
-          cp app/build/outputs/apk/release/app-release.apk md3-agent-fix-large-messages.apk
-          ls -la md3-agent-fix-large-messages.apk
+      - name: Remove the signing key
+        if: always()
+        run: rm -rf keystore
 
-      - name: Upload the apk
+      - name: Collect the release assets
+        id: collect
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.prepare.outputs.version }}"
+          rm -rf release-assets && mkdir -p release-assets
+          cp app/build/outputs/apk/release/app-release.apk "release-assets/md3-agent-${VERSION}-fork.apk"
+          ( cd release-assets && sha256sum ./*.apk > SHA256SUMS.txt )
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          ls -la release-assets/
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Check the signature
+        run: |
+          set -euo pipefail
+          apk="$(ls release-assets/*.apk | head -n1)"
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$apksigner" verify --print-certs "$apk" | head -n 4
+          echo "CERT_SHA256=$("$apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest:/ && !found {found = $NF} END {print found}')" >> "$GITHUB_ENV"
+
+      - name: Upload the apk artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: md3-agent-fix-large-messages-release
-          path: md3-agent-fix-large-messages.apk
+          name: md3-agent-${{ steps.collect.outputs.version }}-fork
+          path: release-assets/*
+          if-no-files-found: error
           retention-days: 14
+
+      # ------------------------------------------------------------------
+      # Автопубликация релиза — как в v2rayNG: только при выбранном канале или
+      # явном теге, с SHA-256, списком коммитов и правилом «Latest только для
+      # стабильного релиза» (prerelease не должен перехватывать указатель).
+      # ------------------------------------------------------------------
+      - name: Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch' && steps.prepare.outputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.prepare.outputs.release_tag }}
+          RELEASE_VERSION: ${{ steps.prepare.outputs.version }}
+          IS_PRERELEASE: ${{ steps.prepare.outputs.prerelease }}
+          OWNER_KEY: ${{ steps.signing.outputs.owner_key }}
+        run: |
+          set -euo pipefail
+          {
+            echo "# MD3 Agent ${RELEASE_VERSION} — сборка форка"
+            echo
+            echo "Форк \`FredoWanchampix/MD3-Agent\` с исправлениями поверх апстрима \`huecoder/MD3-Agent\`."
+            echo
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              echo "> **Предварительный выпуск.** Указатель Latest остаётся на стабильном релизе."
+              echo
+            fi
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Канал: $([ "$IS_PRERELEASE" = "true" ] && echo 'предварительная бета' || echo 'стабильный')"
+            echo "- Подпись: $([ "$OWNER_KEY" = "true" ] && echo 'релизный ключ владельца' || echo 'одноразовый ключ CI')"
+            echo
+            echo "## Что исправлено"
+            echo
+            echo "- **Открытие чата с огромными сообщениями.** \`SELECT m.*\` падал с \`SQLiteBlobTooBigException\`,"
+            echo "  когда одна строка превышала лимит CursorWindow (~2 МБ): на устройстве найдено поле"
+            echo "  \`reasoningTraceJson\` объёмом 2 212 159 байт. Сообщения читаются мета+payload отдельно,"
+            echo "  а поля сверх порога — чанками через SQL \`substr\`. Интерфейс не изменён."
+            echo "- **Раскрытие блока рассуждения.** \`QuoteRail\` измерял содержимое через"
+            echo "  \`height(IntrinsicSize.Min)\`, где \`weight(1f)\` даёт ширину 0: 216 995 символов"
+            echo "  складывались в колонку 972 016 px и Compose бросал"
+            echo "  \`Can't represent a width of 0 and height of 972016 in Constraints\`."
+            echo "  Рельс рисуется через \`drawBehind\`, intrinsic-проход устранён, вид прежний."
+            echo "- **Сохранённое состояние.** \`FoldableText\` клал весь текст сообщения в"
+            echo "  \`rememberSaveable\`, из-за чего приложение падало с \`TransactionTooLargeException\`."
+            echo "  Черновик и состояние редактирования больше не дублируются в saved state."
+            echo "- **Огромные таблицы.** Строка таблицы, высоту которой Compose не может представить,"
+            echo "  измеряется естественной высотой вместо \`Constraints.fixed\` — без краша и без потери текста."
+            echo
+            echo "> Проверка обновлений в приложении по-прежнему смотрит на \`huecoder/md3-agent\`,"
+            echo "> поэтому этот релиз приложением не предлагается — APK ставится вручную."
+            echo
+            echo "## Контрольные суммы (SHA-256)"
+            echo '```'
+            cat release-assets/SHA256SUMS.txt
+            echo '```'
+            echo
+            echo "Сертификат подписи SHA-256: \`${CERT_SHA256:-не определён}\`"
+          } > release-notes.md
+
+          # Changelog только для ЭТОГО релиза: предыдущий ищем по времени публикации,
+          # а не сортировкой имён тегов (иначе диапазон коммитов повторяется).
+          PREV_TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+            --json tagName,publishedAt \
+            --jq '[.[] | select(.tagName != env.RELEASE_TAG)] | sort_by(.publishedAt) | last | .tagName // ""' \
+            2>/dev/null || true)"
+          if [ -n "$PREV_TAG" ] && ! git rev-parse -q --verify "refs/tags/${PREV_TAG}^{commit}" >/dev/null 2>&1; then
+            PREV_TAG=""
+          fi
+          echo "Предыдущий релиз: ${PREV_TAG:-отсутствует}"
+
+          {
+            echo
+            echo "## Что изменилось в этом выпуске"
+            echo
+            if [ -n "$PREV_TAG" ]; then
+              echo "Коммиты с предыдущего опубликованного выпуска \`${PREV_TAG}\`:"
+              echo
+              RANGE_LOG="$(git log --no-merges --date=short --pretty=format:'- %s (%h, %ad)' "${PREV_TAG}..HEAD" 2>/dev/null || true)"
+            else
+              echo "Предыдущий выпуск не найден. Последние 20 коммитов:"
+              echo
+              RANGE_LOG="$(git log --no-merges -n 20 --date=short --pretty=format:'- %s (%h, %ad)' HEAD 2>/dev/null || true)"
+            fi
+            if [ -n "$RANGE_LOG" ]; then printf '%s\n' "$RANGE_LOG"; else echo "- Новых коммитов нет."; fi
+          } >> release-notes.md
+
+          GH_FLAGS=(--repo "$GITHUB_REPOSITORY"
+                    --title "MD3 Agent ${RELEASE_VERSION} — сборка форка"
+                    --notes-file release-notes.md
+                    --target "$GITHUB_SHA")
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            GH_FLAGS+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" release-assets/* "${GH_FLAGS[@]}"
+
+          # Latest двигаем ТОЛЬКО для стабильного релиза: make_latest на бете
+          # переставил бы указатель на предварительную версию.
+          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.id')"
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            echo "Опубликован предварительный выпуск; указатель Latest не трогаем."
+          elif [ -n "${release_id:-}" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/${release_id}" -f make_latest=true > /dev/null || true
+            echo "$RELEASE_TAG отмечен как Latest."
+          fi
+
+      # Bump версии живёт только в рабочем каталоге раннера. Без этого шага
+      # следующий прогон прочитает СТАРУЮ versionName и упрётся в уже занятый тег.
+      - name: Commit the release version
+        if: github.event_name == 'workflow_dispatch' && steps.prepare.outputs.bump_pending == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.prepare.outputs.version }}
+          RELEASE_CODE: ${{ steps.prepare.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          GRADLE="app/build.gradle.kts"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$GRADLE"
+          git commit -m "chore: версия ${RELEASE_VERSION} (versionCode ${RELEASE_CODE})" >/dev/null
+          # Токен не подставляется в командную строку: берём его из окружения через
+          # credential helper, чтобы он не мог попасть в лог или список процессов.
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=${GH_TOKEN}"; }; f' \
+            push origin "HEAD:${GITHUB_REF_NAME}" || \
+            echo "::warning::Bump версии не запушен (недостаточно прав GITHUB_TOKEN?). Ветка осталась на старой версии."
