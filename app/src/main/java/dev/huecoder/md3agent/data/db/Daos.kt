@@ -65,7 +65,10 @@ data class MessageMeta(
     val parentId: String?,
 )
 
-/** All large message columns except `reasoningTraceJson` (max observed ~503 KB, window-safe). */
+/**
+ * All heavy message columns at once, for rows whose combined size is provably window-safe.
+ * Rows too big for a single cursor row are loaded column by column via the chunk queries below.
+ */
 data class MessagePayload(
     val id: String,
     val content: String,
@@ -76,9 +79,36 @@ data class MessagePayload(
     val contextNote: String?,
 )
 
-data class MessageTrace(val id: String, val reasoningTraceJson: String?)
+/**
+ * Character lengths of every heavy column for one row. Decides whether the row can be read whole
+ * (sum under the CursorWindow budget) or must be streamed column by column in chunks.
+ * SQLite `length()` counts CHARACTERS while the CursorWindow limit is in BYTES, and UTF-8 can take
+ * up to 4 bytes per character, so the thresholds in [MessageLoadPlan] are deliberately conservative.
+ */
+data class MessageRowSize(
+    val id: String,
+    val contentLen: Int,
+    val reasoningLen: Int,
+    val toolCallsLen: Int,
+    val traceLen: Int,
+    val attachmentsLen: Int,
+    val errorLen: Int,
+    val noteLen: Int,
+) {
+    val totalChars: Int
+        get() = contentLen + reasoningLen + toolCallsLen + traceLen + attachmentsLen + errorLen + noteLen
+}
 
-data class TraceLength(val id: String, val len: Int)
+/** The small columns of one oversized row, always window-safe on their own. */
+data class MessageExtras(
+    val id: String,
+    val attachmentsJson: String?,
+    val errorText: String?,
+    val contextNote: String?,
+)
+
+/** Whole `reasoningTraceJson` for rows already classified window-safe. */
+data class MessageTrace(val id: String, val reasoningTraceJson: String?)
 
 @Dao
 interface ChatDao {
@@ -212,6 +242,50 @@ private const val ACTIVE_PATH_META = """
 private const val META_COLUMNS =
     "id, chatId, role, status, createdAt, modelId, toolCallId, finishedAt, promptTokens, completionTokens, cachedTokens, parentId"
 
+private const val CHUNK_CONTENT = """
+    WITH RECURSIVE
+    src AS (SELECT COALESCE(content, '') AS t FROM messages WHERE id = :id),
+    chunks(off) AS (
+        SELECT 1
+        UNION ALL
+        SELECT off + :chunk FROM chunks, src WHERE off + :chunk <= length(src.t)
+    )
+    SELECT substr(src.t, chunks.off, :chunk) FROM chunks, src ORDER BY chunks.off
+"""
+
+private const val CHUNK_REASONING = """
+    WITH RECURSIVE
+    src AS (SELECT COALESCE(reasoning, '') AS t FROM messages WHERE id = :id),
+    chunks(off) AS (
+        SELECT 1
+        UNION ALL
+        SELECT off + :chunk FROM chunks, src WHERE off + :chunk <= length(src.t)
+    )
+    SELECT substr(src.t, chunks.off, :chunk) FROM chunks, src ORDER BY chunks.off
+"""
+
+private const val CHUNK_TOOL_CALLS = """
+    WITH RECURSIVE
+    src AS (SELECT COALESCE(toolCallsJson, '') AS t FROM messages WHERE id = :id),
+    chunks(off) AS (
+        SELECT 1
+        UNION ALL
+        SELECT off + :chunk FROM chunks, src WHERE off + :chunk <= length(src.t)
+    )
+    SELECT substr(src.t, chunks.off, :chunk) FROM chunks, src ORDER BY chunks.off
+"""
+
+private const val CHUNK_TRACE = """
+    WITH RECURSIVE
+    src AS (SELECT COALESCE(reasoningTraceJson, '') AS t FROM messages WHERE id = :id),
+    chunks(off) AS (
+        SELECT 1
+        UNION ALL
+        SELECT off + :chunk FROM chunks, src WHERE off + :chunk <= length(src.t)
+    )
+    SELECT substr(src.t, chunks.off, :chunk) FROM chunks, src ORDER BY chunks.off
+"""
+
 @Dao
 abstract class MessageDao {
     @Query(ACTIVE_PATH_META)
@@ -235,36 +309,50 @@ abstract class MessageDao {
     @Query("SELECT leafId FROM chats WHERE id = :chatId")
     abstract suspend fun leafOf(chatId: String): String?
 
-    // ---- Large-column loading (window-safe). See MessagePayloadLoader. ----
+    // ---- Large-column loading (window-safe). See MessagePayloadLoader / MessageLoadPlan. ----
 
-    /** All large columns except reasoningTraceJson. Max observed ~503 KB/row, window-safe. */
+    /** Character lengths of every heavy column, to classify rows as batch-safe or oversized. */
+    @Query(
+        """
+        SELECT id,
+               COALESCE(length(content), 0) AS contentLen,
+               COALESCE(length(reasoning), 0) AS reasoningLen,
+               COALESCE(length(toolCallsJson), 0) AS toolCallsLen,
+               COALESCE(length(reasoningTraceJson), 0) AS traceLen,
+               COALESCE(length(attachmentsJson), 0) AS attachmentsLen,
+               COALESCE(length(errorText), 0) AS errorLen,
+               COALESCE(length(contextNote), 0) AS noteLen
+        FROM messages WHERE id IN (:ids)
+        """,
+    )
+    abstract suspend fun rowSizes(ids: List<String>): List<MessageRowSize>
+
+    /** All heavy columns at once — ONLY for rows classified window-safe by [MessageLoadPlan]. */
     @Query("SELECT id, content, reasoning, toolCallsJson, attachmentsJson, errorText, contextNote FROM messages WHERE id IN (:ids)")
     abstract suspend fun payloads(ids: List<String>): List<MessagePayload>
 
-    /** Per-row length of reasoningTraceJson, to decide which rows must be chunked. */
-    @Query("SELECT id, COALESCE(length(reasoningTraceJson), 0) AS len FROM messages WHERE id IN (:ids) AND reasoningTraceJson IS NOT NULL")
-    abstract suspend fun traceLengths(ids: List<String>): List<TraceLength>
-
-    /** Whole reasoningTraceJson for rows known to be under the window limit. */
+    /** Whole trace for window-safe rows (oversized rows are streamed via [traceChunks]). */
     @Query("SELECT id, reasoningTraceJson FROM messages WHERE id IN (:ids)")
     abstract suspend fun traces(ids: List<String>): List<MessageTrace>
 
+    /** Small columns of one oversized row. */
+    @Query("SELECT id, attachmentsJson, errorText, contextNote FROM messages WHERE id = :id")
+    abstract suspend fun extras(id: String): MessageExtras?
+
     /**
-     * reasoningTraceJson split into :chunk-character pieces via substr, so a multi-megabyte trace
+     * Each heavy column split into :chunk-character pieces via substr, so a multi-megabyte value
      * never lands in a single CursorWindow row. Reassemble with joinToString("").
      */
-    @Query(
-        """
-        WITH RECURSIVE
-        src AS (SELECT reasoningTraceJson AS t FROM messages WHERE id = :id),
-        chunks(off) AS (
-            SELECT 1
-            UNION ALL
-            SELECT off + :chunk FROM chunks, src WHERE off + :chunk <= length(src.t)
-        )
-        SELECT substr(src.t, chunks.off, :chunk) FROM chunks, src ORDER BY chunks.off
-        """,
-    )
+    @Query(CHUNK_CONTENT)
+    abstract suspend fun contentChunks(id: String, chunk: Int): List<String>
+
+    @Query(CHUNK_REASONING)
+    abstract suspend fun reasoningChunks(id: String, chunk: Int): List<String>
+
+    @Query(CHUNK_TOOL_CALLS)
+    abstract suspend fun toolCallsChunks(id: String, chunk: Int): List<String>
+
+    @Query(CHUNK_TRACE)
     abstract suspend fun traceChunks(id: String, chunk: Int): List<String>
 
     // ---- Attachment references ----
