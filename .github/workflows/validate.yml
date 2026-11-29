@@ -1,0 +1,31 @@
+name: Validate
+
+# Триггерится на push — как Validate Fastlane metadata в форке v2rayNG.
+# Сборка APK при этом остаётся отдельным, независимым workflow_dispatch в build-apk.yml,
+# так что в Actions всегда видно ДВА действия: проверку на push и сборку по dispatch.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
