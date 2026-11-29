@@ -15,6 +15,7 @@ import dev.huecoder.md3agent.data.db.MessageRole
 import dev.huecoder.md3agent.data.db.MessageStatus
 import dev.huecoder.md3agent.data.db.TitleSource
 import dev.huecoder.md3agent.data.settings.ModelSelection
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -61,6 +62,7 @@ class ChatRepository(
      * observable branch loads metadata + UI payload only. This both avoids the oversized-row crash
      * and keeps a multi-megabyte trace string off the UI thread.
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun observeBranch(chatId: String): Flow<ChatBranch> =
         messageDao.observePathMeta(chatId)
             .mapLatest { metas -> payloadLoader.loadForUi(metas) }
