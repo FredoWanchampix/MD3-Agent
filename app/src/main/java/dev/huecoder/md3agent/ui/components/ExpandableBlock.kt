@@ -1,19 +1,13 @@
 package dev.huecoder.md3agent.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,8 +19,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,19 +81,39 @@ fun ExpandableBlock(
     }
 }
 
+/**
+ * Draws the vertical quote rail beside [content].
+ *
+ * This used to be a `Row(Modifier.height(IntrinsicSize.Min))` with a `fillMaxHeight()` rail box.
+ * Under an intrinsic-height query a `weight(1f)` child is measured at width 0, so a very long body
+ * (e.g. a 200 KB reasoning trace) collapsed into a single column ~972 000 px tall. Compose packs a
+ * [androidx.compose.ui.unit.Constraints] into a Long and cannot represent a dimension of 0x3FFFF
+ * (262 143) px or more, so opening the block threw
+ * `IllegalArgumentException: Can't represent a width of 0 and height of 972016 in Constraints`.
+ *
+ * Drawing the rail with [drawBehind] at the real measured height removes the intrinsic pass
+ * entirely — the content is only ever measured at its true width. The geometry matches the old
+ * layout: the rail sits [RAIL_INSET] from the left and is [RAIL_WIDTH] wide, the content starts
+ * after the rail plus [RAIL_GAP].
+ */
 @Composable
 fun QuoteRail(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.outlineVariant, content: @Composable () -> Unit) {
-    Row(modifier.height(IntrinsicSize.Min)) {
-        Box(
-            Modifier
-                .padding(start = RAIL_INSET)
-                .width(RAIL_WIDTH)
-                .fillMaxHeight()
-                .clip(CircleShape)
-                .background(color),
-        )
-        Box(Modifier.padding(start = RAIL_GAP).weight(1f)) { content() }
-    }
+    val density = LocalDensity.current
+    val railWidth = with(density) { RAIL_WIDTH.toPx() }
+    val railRadius = railWidth / 2f
+    val railOffsetX = with(density) { (RAIL_WIDTH + RAIL_GAP).toPx() }
+    Box(
+        modifier
+            .padding(start = RAIL_INSET + RAIL_WIDTH + RAIL_GAP)
+            .drawBehind {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(-railOffsetX, 0f),
+                    size = Size(railWidth, size.height),
+                    cornerRadius = CornerRadius(railRadius, railRadius),
+                )
+            },
+    ) { content() }
 }
 
 private const val HALF_TURN = 180f
