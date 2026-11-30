@@ -125,6 +125,7 @@ class MessagePayloadLoader(private val dao: MessageDao) {
             promptTokens = meta.promptTokens,
             completionTokens = meta.completionTokens,
             cachedTokens = meta.cachedTokens,
+            costUsd = meta.costUsd,
             contextNote = payload?.contextNote,
             reasoningTraceJson = trace,
             parentId = meta.parentId,

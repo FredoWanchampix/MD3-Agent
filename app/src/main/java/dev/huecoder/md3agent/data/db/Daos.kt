@@ -71,6 +71,7 @@ data class MessageMeta(
     val promptTokens: Int?,
     val completionTokens: Int?,
     val cachedTokens: Int?,
+    val costUsd: Double?,
     val parentId: String?,
 )
 
@@ -244,12 +245,12 @@ private const val ACTIVE_PATH_META = """
         SELECT m.id, m.parentId, path.depth + 1 FROM messages m JOIN path ON m.id = path.parentId
     )
     SELECT m.id, m.chatId, m.role, m.status, m.createdAt, m.modelId, m.toolCallId, m.finishedAt,
-           m.promptTokens, m.completionTokens, m.cachedTokens, m.parentId
+           m.promptTokens, m.completionTokens, m.cachedTokens, m.costUsd, m.parentId
     FROM messages m JOIN path ON m.id = path.id ORDER BY path.depth DESC
 """
 
 private const val META_COLUMNS =
-    "id, chatId, role, status, createdAt, modelId, toolCallId, finishedAt, promptTokens, completionTokens, cachedTokens, parentId"
+    "id, chatId, role, status, createdAt, modelId, toolCallId, finishedAt, promptTokens, completionTokens, cachedTokens, costUsd, parentId"
 
 private const val CHUNK_CONTENT = """
     WITH RECURSIVE
