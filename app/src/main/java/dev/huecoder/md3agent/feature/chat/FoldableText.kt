@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import androidx.compose.ui.util.lerp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Expand_more
 import dev.huecoder.md3agent.R
+import dev.huecoder.md3agent.ui.text.QuoteMarks
 import dev.huecoder.md3agent.ui.components.animateReveal
 import dev.huecoder.md3agent.ui.haptics.rememberHaptics
 import kotlin.math.roundToInt
@@ -66,7 +68,14 @@ fun FoldableText(text: String, stateKey: String, fadeColor: Color, modifier: Mod
                     layout(placeable.width, height) { placeable.place(0, 0) }
                 },
         ) {
-            SelectionContainer { Text(text, style = style, onTextLayout = { foldable = it.size.height > foldFrom }) }
+            SelectionContainer {
+                if (QuoteMarks.hasQuotes(text)) {
+                    val (quoted, pills) = rememberQuotedText(text, style, LocalContentColor.current.copy(alpha = QUOTE_PILL_ALPHA), LocalContentColor.current)
+                    Text(quoted, style = style, inlineContent = pills, onTextLayout = { foldable = it.size.height > foldFrom })
+                } else {
+                    Text(text, style = style, onTextLayout = { foldable = it.size.height > foldFrom })
+                }
+            }
         }
         if (foldable) FoldToggle(expanded, reveal) { expanded = !expanded }
     }
@@ -102,3 +111,5 @@ private const val HALF_TURN = 180f
 private val TOGGLE_TOP_GAP = 4.dp
 private val TOGGLE_VERTICAL_PADDING = 4.dp
 private val TOGGLE_ICON_SIZE = 18.dp
+
+private const val QUOTE_PILL_ALPHA = 0.14f
