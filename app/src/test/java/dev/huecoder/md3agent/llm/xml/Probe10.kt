@@ -79,6 +79,20 @@ class Probe10 {
         // длина тела меньше прежнего порога 200, поэтому он просачивался в интерфейс.
         val envelope = "rt1.0.XaFHFmCPvWZeFe6pWjYIGj1qrq7xrB5X+RGcG93Ed3 SOZGTD6D9rsewglesjLIshriFkFIFpVQOVctolECMpY8// C1Twx8dyresAlocbutm3b9yzOIZVwlTaZQJUKoWhlx4JUWZj MpMHCKOjvVI="
         assertEquals(ReasoningClassifier.Kind.OPAQUE, ReasoningClassifier.classify(envelope).kind)
+        // 13 конверт короче прежнего порога (86 символов) тоже отсекается по началу rt1.0
+        assertEquals(ReasoningClassifier.Kind.OPAQUE, ReasoningClassifier.classify("rt1.0.+8Z3aj6VAyFjhjGKTcDj8ebA95dYohYmkt8wbz89Ih/BY6/AXdKtmHOCbqfkq5OxRzRnqwLL6r+yras=").kind)
+        // 14 рассуждение не только на русском и английском: правило структурное, не языковое
+        listOf(
+            "我需要先检查构建日志，然后决定修复什么。",
+            "أحتاج أولاً إلى فحص سجل البناء ثم أقرر ما سأصلحه.",
+            "मुझे पहले बिल्ड लॉग देखना होगा, फिर तय करूंगा कि क्या ठीक करना है।",
+            "まずビルドログを確認してから、何を直すか決めます。",
+        ).forEach { sample ->
+            assertEquals(sample, ReasoningClassifier.Kind.READABLE, ReasoningClassifier.classify(sample).kind)
+        }
+        // 15 английское рассуждение с длинным URL не отсекается
+        val withUrl = "The apksigner jar is at /data/data/com.termux/files/usr/share/java/apksigner.jar. Let me use that."
+        assertEquals(ReasoningClassifier.Kind.READABLE, ReasoningClassifier.classify(withUrl).kind)
         // 12 обычный текст-словник без знаков препинания не должен попасть под отсечение
         val prose = "Обычное рассуждение на русском языке несколько предложений подряд"
         assertEquals(ReasoningClassifier.Kind.READABLE, ReasoningClassifier.classify(prose).kind)
