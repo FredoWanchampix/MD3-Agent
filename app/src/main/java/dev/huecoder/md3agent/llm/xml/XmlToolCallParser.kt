@@ -30,7 +30,7 @@ object XmlToolCallParser {
     private val PARAM_OPEN = Regex("""<\s*parameter\b([^>]*)>""", RegexOption.IGNORE_CASE)
     private val PARAM_CLOSE = Regex("""<\s*/\s*parameter\s*>""", RegexOption.IGNORE_CASE)
     private val ATTR = Regex("""([\w-]+)\s*=\s*"([^"]*)"""")
-    private val TAG_LIKE = Regex("""<\s*/?\s*(invoke|parameter)\b""", RegexOption.IGNORE_CASE)
+    private val TAG_LIKE = Regex("""<\s*/?\s*($INVOKE|$PARAMETER)\b""", RegexOption.IGNORE_CASE)
 
     /** True when the text contains any invoke or parameter tag at all. */
     fun looksLikeToolCall(text: String): Boolean = TAG_LIKE.containsMatchIn(text)

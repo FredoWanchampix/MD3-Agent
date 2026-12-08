@@ -55,6 +55,9 @@ object ReasoningClassifier {
         fun ratio(): Double = if (core == 0) 0.0 else b64.toDouble() / core
 
         companion object {
+            fun isBase64(c: Char): Boolean =
+                c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '+' || c == '/' || c == '='
+
             fun of(text: CharSequence): Stats {
                 val s = Stats()
                 var current = 0
@@ -64,7 +67,7 @@ object ReasoningClassifier {
                         continue
                     }
                     s.core++
-                    if (isBase64(c)) {
+                    if (Stats.isBase64(c)) {
                         s.b64++
                         current++
                         if (current > s.run) s.run = current
@@ -80,7 +83,4 @@ object ReasoningClassifier {
             }
         }
     }
-
-    private fun isBase64(c: Char): Boolean =
-        c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '+' || c == '/' || c == '='
 }
