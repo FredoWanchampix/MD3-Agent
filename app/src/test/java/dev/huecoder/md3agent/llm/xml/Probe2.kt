@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class Probe2 {
-    private val raw = "&lt;invoke name=\"run_command\"&gt;&lt;parameter name=\"command\"&gt;ls -la&lt;/parameter&gt;&lt;/invoke&gt;"
+    private val raw = "<invoke name=\"run_command\"><parameter name=\"command\">ls -la</parameter></invoke>"
 
     @Test
     fun minimal() {

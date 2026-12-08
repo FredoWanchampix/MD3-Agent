@@ -11,15 +11,15 @@ class Probe10 {
     @Test
     fun parserBehaviour() {
         // 16 регистр тегов, имена параметров как есть
-        val c = p("&lt;INVOKE name=\"x\"&gt;&lt;Parameter name=\"P\"&gt;1&lt;/Parameter&gt;&lt;/INVOKE&gt;")
+        val c = p("<INVOKE name=\"x\"><Parameter name=\"P\">1</Parameter></INVOKE>")
         assertEquals(1, c.calls.size)
         assertEquals("P", c.calls[0].parameters[0].first)
         // 11 незакрытый invoke
-        assertTrue(p("&lt;invoke name=\"x\"&gt;&lt;parameter name=\"p\"&gt;1&lt;/parameter&gt;").hasRejections)
+        assertTrue(p("<invoke name=\"x\"><parameter name=\"p\">1</parameter>").hasRejections)
         // 12 вложенный invoke не исполняется как отдельный вызов
-        assertTrue(p("&lt;invoke name=\"a\"&gt;&lt;parameter name=\"p\"&gt;&lt;invoke name=\"b\"&gt;&lt;parameter name=\"q\"&gt;2&lt;/parameter&gt;&lt;/invoke&gt;&lt;/parameter&gt;&lt;/invoke&gt;").hasRejections)
+        assertTrue(p("<invoke name=\"a\"><parameter name=\"p\"><invoke name=\"b\"><parameter name=\"q\">2</parameter></invoke></parameter></invoke>").hasRejections)
         // 13 значение свыше лимита
-        assertTrue(p("&lt;invoke name=\"x\"&gt;&lt;parameter name=\"p\"&gt;" + "z".repeat(XmlLimits.MAX_VALUE_CHARS + 1) + "&lt;/parameter&gt;&lt;/invoke&gt;").hasRejections)
+        assertTrue(p("<invoke name=\"x\"><parameter name=\"p\">" + "z".repeat(XmlLimits.MAX_VALUE_CHARS + 1) + "</parameter></invoke>").hasRejections)
     }
 
     @Test

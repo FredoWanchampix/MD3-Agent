@@ -6,7 +6,7 @@ import org.junit.Test
 class Probe1 {
     @Test
     fun minimal() {
-        val r = XmlToolCallParser.parse("&lt;invoke name=\"run_command\"&gt;&lt;parameter name=\"command\"&gt;ls -la&lt;/parameter&gt;&lt;/invoke&gt;")
+        val r = XmlToolCallParser.parse("<invoke name=\"run_command\"><parameter name=\"command\">ls -la</parameter></invoke>")
         assertEquals(1, r.calls.size)
     }
 }
