@@ -26,6 +26,9 @@ internal object TableRows {
     data class RowPlan(val fixed: Boolean, val heights: List<Int>)
 
     /**
+     * Valid for any column width below 8 191 px: 13 bits for the width plus 18 bits for the
+     * height is the 31 bits a Constraints can hold, and a column is capped at 200 dp (~525 px).
+     *
      * @param natural per-cell measured heights of one row, as produced by `minIntrinsicHeight`.
      * @return [RowPlan] with `fixed = true` when the row height is representable and every cell
      *         should be measured at exactly that height; `fixed = false` with the untouched
