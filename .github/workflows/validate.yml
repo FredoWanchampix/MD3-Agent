@@ -29,3 +29,14 @@ jobs:
 
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
+
+      # Печатает сводку, чтобы «зелёный прогон» был проверяемым, а не голым статусом:
+      # сколько тестов реально выполнено, сколько провалов, сколько из них Probe.
+      - name: Test summary
+        if: always()
+        run: |
+          set -euo pipefail
+          dir=app/build/test-results/testDebugUnitTest
+          if [ ! -d "$dir" ]; then echo "нет отчётов тестов"; exit 0; fi
+          awk -F'"' '/<testsuite /{ for(i=1;i<NF;i++){ if($i ~ /tests=$/) t+=$(i+1); if($i ~ /failures=$/) f+=$(i+1); if($i ~ /errors=$/) e+=$(i+1); if($i ~ /skipped=$/) k+=$(i+1) } } END { printf "тесты: %d, провалы: %d, ошибки: %d, пропущено: %d\n", t, f, e, k }' "$dir"/*.xml
+          echo "Probe-классов: $(ls "$dir" | grep -c Probe || true)  MessageLoadPlanTest: $(ls "$dir" | grep -c MessageLoadPlanTest || true)  TableRowsTest: $(ls "$dir" | grep -c TableRowsTest || true)"
