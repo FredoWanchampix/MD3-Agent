@@ -39,6 +39,7 @@ import dev.huecoder.md3agent.llm.TokenUsage
 import dev.huecoder.md3agent.llm.ToolSpec
 import dev.huecoder.md3agent.llm.xml.XmlToolExtractor
 import dev.huecoder.md3agent.llm.xml.ArgumentSpec
+import dev.huecoder.md3agent.llm.xml.ReasoningClassifier
 import dev.huecoder.md3agent.llm.xml.XmlToolResolver
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -399,26 +400,6 @@ class ConversationRunner(
         }
     }
 
-    private suspend fun persist(message: MessageEntity, draft: StreamingDraft, status: MessageStatus, errorText: String?, trace: ReasoningTrace?): MessageEntity {
-        val images = if (draft.images.isEmpty()) emptyList() else generatedImages.store(draft.images)
-        val saved = message.copy(
-            attachmentsJson = Attachment.encode(images),
-            content = draft.content,
-            // Непрозрачный закодированный блок не является рассуждением: в поле текста его не пишем.
-            reasoning = ReasoningClassifier.classify(draft.reasoning).text.ifEmpty { null },
-            reasoningTraceJson = trace?.let(TurnAssembler::encodeTrace),
-            status = status,
-            errorText = errorText,
-            toolCallsJson = TurnAssembler.encodeToolCalls(draft.toolCalls),
-            finishedAt = clock(),
-            promptTokens = draft.usage?.promptTokens,
-            completionTokens = draft.usage?.completionTokens,
-            cachedTokens = draft.usage?.cachedTokens?.takeIf { it > 0 },
-            costUsd = draft.usage?.costUsd,
-        )
-        chats.save(saved)
-        return saved
-    }
 
     /**
      * Some models emit a tool call as XML markup inside the message text instead of a JSON tool
@@ -549,7 +530,8 @@ class ConversationRunner(
         val saved = message.copy(
             attachmentsJson = Attachment.encode(images),
             content = draft.content,
-            reasoning = draft.reasoning.ifEmpty { null },
+            // Непрозрачный закодированный блок не является рассуждением: в поле текста его не пишем.
+            reasoning = ReasoningClassifier.classify(draft.reasoning).text.ifEmpty { null },
             reasoningTraceJson = trace?.let(TurnAssembler::encodeTrace),
             status = status,
             errorText = errorText,
@@ -577,6 +559,7 @@ class ConversationRunner(
     private companion object {
         const val TITLE_MAX_CHARS = 48
         const val CHARS_PER_TOKEN = 4
+        const val LOG_PREVIEW_CHARS = 80
         const val NO_MODEL_SELECTED = "No model selected. Add a provider in settings."
         const val LOCKED_REFUSAL = "The phone is locked and the user did not confirm it, so this tool did not run. Do not retry it; tell the user to unlock the phone or confirm when asked, then try again."
         val WHITESPACE = Regex("""\s+""")

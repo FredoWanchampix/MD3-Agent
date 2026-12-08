@@ -26,25 +26,25 @@ class Probe10 {
     fun resolverBehaviour() {
         val specs = listOf(ArgumentSpec("n", "integer", true), ArgumentSpec("b", "boolean", false), ArgumentSpec("l", "array", false))
         // 8 приведение типов
-        val r = XmlToolCallResolver.resolve("t", listOf("n" to "42", "b" to "true", "l" to "[1,2]"), listOf("t"), { specs })
+        val r = XmlToolResolver.resolve("t", listOf("n" to "42", "b" to "true", "l" to "[1,2]"), listOf("t"), { specs })
         assertEquals(1, r.calls.size)
         val args = r.calls[0].arguments
         assertTrue(args.contains("\"n\":42"))
         assertTrue(args.contains("\"b\":true"))
         assertTrue(args.contains("\"l\":[1,2]"))
         // 9 неизвестный инструмент
-        val u = XmlToolCallResolver.resolve("nope", emptyList(), listOf("run_command", "read_file"), { null })
+        val u = XmlToolResolver.resolve("nope", emptyList(), listOf("run_command", "read_file"), { null })
         assertTrue(u.calls.isEmpty())
         assertTrue(u.errors[0].contains("unknown tool"))
         assertTrue(u.errors[0].contains("run_command"))
         // 10 отсутствует обязательный аргумент
-        val m = XmlToolCallResolver.resolve("t", emptyList(), listOf("t"), { specs })
+        val m = XmlToolResolver.resolve("t", emptyList(), listOf("t"), { specs })
         assertTrue(m.calls.isEmpty())
         assertTrue(m.errors[0].contains("missing required argument"))
         // 15 дедупликация JSON/XML
         val jsonCall = dev.huecoder.md3agent.llm.ToolCall("id1", "t", "{\"n\":42}")
         val xmlCall = dev.huecoder.md3agent.llm.ToolCall("xml_0", "t", "{\"n\":42}")
-        val (merged, logs) = XmlToolCallResolver.merge(listOf(jsonCall), listOf(xmlCall))
+        val (merged, logs) = XmlToolResolver.merge(listOf(jsonCall), listOf(xmlCall))
         assertEquals(1, merged.size)
         assertTrue(logs.isNotEmpty())
     }
