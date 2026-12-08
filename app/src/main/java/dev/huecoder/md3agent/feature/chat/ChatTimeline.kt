@@ -12,6 +12,7 @@ import dev.huecoder.md3agent.data.db.MessageRole
 import dev.huecoder.md3agent.data.db.MessageStatus
 import dev.huecoder.md3agent.llm.TokenUsage
 import dev.huecoder.md3agent.llm.ToolCall
+import dev.huecoder.md3agent.llm.xml.ReasoningClassifier
 import dev.huecoder.md3agent.net.NetworkFailureKind
 import dev.huecoder.md3agent.tools.ChartSpec
 import dev.huecoder.md3agent.tools.ReplyUi
@@ -200,7 +201,8 @@ object ChatTimeline {
                 return RoundView(
                     row = row,
                     content = draft?.content ?: row.content,
-                    reasoning = draft?.reasoning ?: row.reasoning.orEmpty(),
+                    // То же структурное правило, что при сохранении: конверт не показывается и в живом стриме.
+                    reasoning = ReasoningClassifier.classify(draft?.reasoning ?: row.reasoning.orEmpty()).text,
                     calls = draft?.toolCalls ?: TurnAssembler.decodeToolCalls(row.toolCallsJson),
                 )
             }
