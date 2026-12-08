@@ -37,6 +37,12 @@ import dev.huecoder.md3agent.llm.ToolCall
 import dev.huecoder.md3agent.llm.ToolCallAccumulator
 import dev.huecoder.md3agent.llm.TokenUsage
 import dev.huecoder.md3agent.llm.ToolSpec
+import dev.huecoder.md3agent.llm.xml.XmlToolExtractor
+import dev.huecoder.md3agent.llm.xml.ArgumentSpec
+import dev.huecoder.md3agent.llm.xml.XmlToolResolver
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import dev.huecoder.md3agent.llm.carriesReasoning
 import dev.huecoder.md3agent.llm.promptFingerprint
 import dev.huecoder.md3agent.llm.rejectsReplayedReasoning
@@ -116,6 +122,7 @@ class ConversationRunner(
             if (drafts[chatId]?.awaitingCallId != null || chatId in asked) ChatActivity.NEEDS_INPUT else ChatActivity.WORKING
         }
     }.distinctUntilChanged()
+
 
     init {
         scope.launch { chats.recoverInterruptedStreams() }
@@ -302,8 +309,15 @@ class ConversationRunner(
                     is RoundOutcome.Finished -> {
                         failures = 0
                         failedRound = null
-                        val answered = outcome.draft.toolCalls.isEmpty()
-                        val endsTurn = !answered && runTools(chatId, outcome.draft, toolSettings)
+                        outcome.draft.xmlErrorText?.let { errors ->
+                            // Разметка не распознана: агент получает ошибку и продолжает, диалог не обрывается.
+                            val id = "xml_error_${outcome.draft.messageId}"
+                            chats.appendToolResult(chatId, id, errors, MessageStatus.ERROR, emptyList())
+                        }
+                        val hasXmlError = outcome.draft.xmlErrorText != null
+                        // Ошибка разметки не считается «готовым ответом»: агент должен получить её и исправить вызов.
+                        val answered = outcome.draft.toolCalls.isEmpty() && !hasXmlError
+                        val endsTurn = hasXmlError || (!answered && runTools(chatId, outcome.draft, toolSettings))
                         val finishing = answered || endsTurn
                         val queued = takeQueue(chatId, release = self.takeIf { finishing })
                         if (queued.isNotEmpty()) {
@@ -373,6 +387,7 @@ class ConversationRunner(
                 }
                 publish(chatId, draft)
             }
+            draft = adoptXmlCalls(draft, toolSettings)
             persist(message, draft, MessageStatus.COMPLETE, errorText = null, trace = reasoningTrace(model, prompt, draft))
             return RoundOutcome.Finished(draft)
         } catch (e: CancellationException) {
@@ -384,89 +399,13 @@ class ConversationRunner(
         }
     }
 
-    suspend fun previewPrompt(chatId: String): PromptPreview? {
-        val current = settings.current()
-        val model = resolveModel(chatId, current) ?: return null
-        val agent = current.agents.forChat(chats.chat(chatId)?.agentId)
-        val toolSettings = agent.tools(current.tools)
-        tools.awaitReady()
-        val info = catalog.infoLoaded(model.provider.id, model.modelId)
-        return PromptPreview(buildTurns(agent, toolSettings, chats.history(chatId), continuing = "", family = info.family), toolSpecsFor(info, toolSettings))
-    }
-
-    private fun toolSpecsFor(info: ModelInfo, toolSettings: ToolSettings): List<ToolSpec> =
-        if (info.traits.output == ModelOutput.IMAGE || info.toolUse == false) emptyList() else tools.specs(toolSettings)
-
-    private suspend fun runTools(chatId: String, round: StreamingDraft, toolSettings: ToolSettings): Boolean {
-        for (call in round.toolCalls) {
-            val outcome = if (isApproved(chatId, round, call, toolSettings)) {
-                publish(chatId, round.copy(runningCallIds = setOf(call.id)))
-                if (gate.admit(call.name)) tools.run(call, toolSettings, ToolContext(chatId, background, call.id.takeUnless { incognito })) else ToolOutcome.error(LOCKED_REFUSAL)
-            } else {
-                ToolOutcome.denied()
-            }
-            chats.appendToolResult(chatId, call.id, outcome.content, outcome.messageStatus, outcome.attachments)
-        }
-        return round.toolCalls.all(tools::endsTurn)
-    }
-
-    private suspend fun isApproved(chatId: String, round: StreamingDraft, call: ToolCall, settings: ToolSettings): Boolean {
-        if (tools.permission(call.name, settings) != ToolPermission.ASK || approvals.isAllowedForSession(chatId, call.name)) return true
-        publish(chatId, round.copy(awaitingCallId = call.id))
-        return approvals.request(chatId, call)
-    }
-
-    private suspend fun buildTurns(agent: AgentProfile, toolSettings: ToolSettings, fullHistory: List<MessageEntity>, continuing: String, family: ModelFamily?): List<ChatTurn> {
-        val history = Compaction.effective(fullHistory)
-        val contents = mutableMapOf<String, AttachmentContent>()
-        history.flatMap { Attachment.decode(it.attachmentsJson) }.forEach { attachment ->
-            attachments.contentFor(attachment)?.let { contents[attachment.id] = it }
-        }
-        return TurnAssembler.assemble(systemPrompt.render(
-                agent,
-                tools.promptNotes(toolSettings),
-                if (gate.privateContextAllowed()) memories.instant() else emptyList(),
-                activeSkills(toolSettings),
-                layer = PromptLayer.text(family),
-            ), history, contents, continuing)
-    }
-
-    private fun activeSkills(toolSettings: ToolSettings): List<Skill> =
-        if (tools.permission(UseSkillTool.NAME, toolSettings) == ToolPermission.OFF) emptyList() else skills.enabled()
-
-    private suspend fun resolveModel(chatId: String, current: AppSettings): ResolvedModel? {
-        val chat = chats.chat(chatId)
-        val chatProvider = current.provider(chat?.providerId)
-        if (chatProvider != null && !chat?.modelId.isNullOrBlank()) {
-            return ResolvedModel(chatProvider, chat.modelId, chat.reasoningEffort?.let(ReasoningEffort::fromWire))
-        }
-        val active = current.activeSelection ?: return null
-        val provider = current.provider(active.providerId) ?: return null
-        return ResolvedModel(provider, active.modelId, active.reasoningEffort)
-    }
-
-    private fun streamResilient(model: ResolvedModel, turns: List<ChatTurn>, toolSpecs: List<ToolSpec>, options: CompletionOptions): Flow<CompletionEvent> =
-        streamWithReplayFallback(model, turns, toolSpecs, options).retryWhileSilent(onRetry = ::logRetry)
-
-    private fun logRetry(attempt: Int, failure: ProviderException.Network, delayMs: Long) {
-        Log.i(STREAM_LOG_TAG, "nothing received yet, retry $attempt in $delayMs ms after ${failure.kind}")
-    }
-
-    private fun streamWithReplayFallback(model: ResolvedModel, turns: List<ChatTurn>, toolSpecs: List<ToolSpec>, options: CompletionOptions): Flow<CompletionEvent> =
-        completions.stream(model.provider, model.modelId, turns, toolSpecs, options).catch { failure ->
-            if (failure !is ProviderException.Http || !failure.rejectsReplayedReasoning() || !turns.carriesReasoning()) throw failure
-            emitAll(completions.stream(model.provider, model.modelId, turns.withoutReasoning(), toolSpecs, options))
-        }
-
-    private fun reasoningTrace(model: ResolvedModel, prompt: String, draft: StreamingDraft): ReasoningTrace? =
-        draft.reasoningBlocks.takeIf { it.isNotEmpty() }?.let { ReasoningTrace(model.provider.format, model.modelId, prompt, it) }
-
     private suspend fun persist(message: MessageEntity, draft: StreamingDraft, status: MessageStatus, errorText: String?, trace: ReasoningTrace?): MessageEntity {
         val images = if (draft.images.isEmpty()) emptyList() else generatedImages.store(draft.images)
         val saved = message.copy(
             attachmentsJson = Attachment.encode(images),
             content = draft.content,
-            reasoning = draft.reasoning.ifEmpty { null },
+            // Непрозрачный закодированный блок не является рассуждением: в поле текста его не пишем.
+            reasoning = ReasoningClassifier.classify(draft.reasoning).text.ifEmpty { null },
             reasoningTraceJson = trace?.let(TurnAssembler::encodeTrace),
             status = status,
             errorText = errorText,
@@ -481,22 +420,52 @@ class ConversationRunner(
         return saved
     }
 
-    private suspend fun errorMessage(chatId: String, text: String): MessageEntity =
-        chats.startAssistantMessage(chatId, modelId = "").copy(status = MessageStatus.ERROR, errorText = text)
-
-    private fun publish(chatId: String, draft: StreamingDraft) = _drafts.update { it + (chatId to draft) }
-
-    private fun titleFrom(text: String, attached: List<Attachment>): String {
-        val singleLine = QuoteMarks.plain(text).trim().replace(WHITESPACE, " ").ifEmpty { attached.firstOrNull()?.name.orEmpty() }
-        return if (singleLine.length <= TITLE_MAX_CHARS) singleLine else singleLine.take(TITLE_MAX_CHARS).trimEnd() + "…"
+    /**
+     * Some models emit a tool call as XML markup inside the message text instead of a JSON tool
+     * call. This converts those once per round, merges them with the JSON calls (a call that came
+     * in both forms runs once, JSON wins) and removes the markup from the shown text.
+     *
+     * Only the model's own text is parsed, never tool output, so a file or log cannot inject a
+     * call. A rejected block becomes a tool error the model can read and correct, and the chat
+     * keeps going.
+     */
+    private fun adoptXmlCalls(draft: StreamingDraft, toolSettings: ToolSettings): StreamingDraft {
+        val extracted = XmlToolExtractor.extract(draft.content)
+        if (!extracted.hasCalls && extracted.rejections.isEmpty()) return draft
+        val available = tools.specs(toolSettings).map { it.name }
+        val xmlCalls = ArrayList<ToolCall>()
+        val errors = ArrayList<String>()
+        extracted.calls.forEachIndexed { index, call ->
+            val specs = argumentSpecsOf(call.name)
+            val resolved = XmlToolResolver.resolve(
+                name = call.name,
+                rawParameters = call.parameters,
+                available = available,
+                specsOf = { name -> specs.takeIf { tools.find(name) != null } },
+                index = index,
+            )
+            xmlCalls += resolved.calls
+            errors += resolved.errors
+            resolved.logs.forEach { Log.i(STREAM_LOG_TAG, it) }
+        }
+        extracted.rejections.forEach { rejection ->
+            errors += rejection.code
+            Log.i(STREAM_LOG_TAG, "xml tool call rejected: ${rejection.code} preview=${rejection.preview.take(LOG_PREVIEW_CHARS)}")
+        }
+        val (merged, mergeLogs) = XmlToolResolver.merge(draft.toolCalls, xmlCalls)
+        mergeLogs.forEach { Log.i(STREAM_LOG_TAG, it) }
+        return draft.copy(content = extracted.text, toolCalls = merged, xmlErrorText = errors.takeIf { it.isNotEmpty() }?.joinToString("\n"))
     }
 
-    private companion object {
-        const val TITLE_MAX_CHARS = 48
-        const val CHARS_PER_TOKEN = 4
-        const val NO_MODEL_SELECTED = "No model selected. Add a provider in settings."
-        const val LOCKED_REFUSAL = "The phone is locked and the user did not confirm it, so this tool did not run. Do not retry it; tell the user to unlock the phone or confirm when asked, then try again."
-        val WHITESPACE = Regex("""\s+""")
+    /** Declared arguments of a tool, read from its JSON schema. */
+    private fun argumentSpecsOf(name: String): List<ArgumentSpec> {
+        val schema = tools.find(name)?.spec?.parameters ?: return emptyList()
+        val properties = schema["properties"] as? JsonObject ?: return emptyList()
+        val required = (schema["required"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+        return properties.map { (argName, raw) ->
+            val type = ((raw as? JsonObject)?.get("type") as? JsonPrimitive)?.content.orEmpty()
+            ArgumentSpec(argName, type, argName in required)
+        }
     }
 }
 
@@ -524,6 +493,8 @@ data class StreamingDraft(
     val images: List<String> = emptyList(),
     val reasoningBlocks: List<ReasoningBlock> = emptyList(),
     val retry: RetryWait? = null,
+    /** Rejected tool-call markup; handed to the model as a tool error instead of ending the chat. */
+    val xmlErrorText: String? = null,
 )
 
 data class RetryWait(val attempt: Int, val limit: Int, val resumesAt: Long, val error: String)
