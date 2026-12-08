@@ -75,6 +75,13 @@ class Probe10 {
         assertEquals(ReasoningClassifier.Kind.READABLE, ReasoningClassifier.classify("fun main() { val x = mapOf(\"a\" to 1) }").kind)
         // 7 детерминизм
         assertEquals(opaque, ReasoningClassifier.classify(blob))
+        // 11 реальный rt1.0-конверт владельца (154 символа, серия 48) тоже непрозрачен:
+        // длина тела меньше прежнего порога 200, поэтому он просачивался в интерфейс.
+        val envelope = "rt1.0.XaFHFmCPvWZeFe6pWjYIGj1qrq7xrB5X+RGcG93Ed3 SOZGTD6D9rsewglesjLIshriFkFIFpVQOVctolECMpY8// C1Twx8dyresAlocbutm3b9yzOIZVwlTaZQJUKoWhlx4JUWZj MpMHCKOjvVI="
+        assertEquals(ReasoningClassifier.Kind.OPAQUE, ReasoningClassifier.classify(envelope).kind)
+        // 12 обычный текст-словник без знаков препинания не должен попасть под отсечение
+        val prose = "Обычное рассуждение на русском языке несколько предложений подряд"
+        assertEquals(ReasoningClassifier.Kind.READABLE, ReasoningClassifier.classify(prose).kind)
         // 10 кириллица и эмодзи
         val uni = ReasoningClassifier.classify("Привет 🚀 рассуждение")
         assertTrue(uni.text.contains("Привет"))

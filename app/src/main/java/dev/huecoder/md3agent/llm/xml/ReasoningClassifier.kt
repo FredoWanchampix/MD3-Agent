@@ -13,16 +13,17 @@ package dev.huecoder.md3agent.llm.xml
  */
 object ReasoningClassifier {
     /** Blobs shorter than this are ordinary words, ids or hashes inside prose. */
-    const val MIN_BLOB = 200
+    const val MIN_BLOB = 120
 
     /** Share of base64-alphabet characters above which the string is a blob. */
     const val MIN_RATIO = 0.90
 
     /**
-     * Longest run without a space that counts as a blob marker. Prose has no such runs; a blob
-     * wrapped every 40 characters still has runs of 40.
+     * Longest run without a space that counts as a blob marker. Prose never has runs this long:
+     * ordinary words top out around 12-15 characters, while an encoded envelope wrapped every 40
+     * characters already reaches 40-48 (measured on a real rt1.0 blob: 48).
      */
-    const val MIN_RUN = 40
+    const val MIN_RUN = 48
 
     enum class Kind { EMPTY, OPAQUE, READABLE }
 
