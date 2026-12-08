@@ -10,8 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import dev.huecoder.md3agent.data.changes.ReplyChanges
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
