@@ -22,11 +22,13 @@ object ReasoningClassifier {
     /** Share of base64-alphabet characters above which a line is a candidate envelope. */
     const val MIN_RATIO = 0.95
 
-    /** Non-space characters needed before the vowel rule may reject a line. */
+    /** Non-space characters needed before the structural rule may reject a line. */
     const val MIN_CORE = 120
 
     /** Every whitespace-free token of an encoded line is at least this long. */
     const val MIN_TOKEN = 20
+
+    private val WHITESPACE = Regex("""\s+""")
 
     /** Prefixes of known signed-envelope families. */
     val ENVELOPE_PREFIXES = listOf("rt1.", "HA1")
@@ -64,7 +66,7 @@ object ReasoningClassifier {
         // Real text in any script is made of short words; encoded data is a few very long tokens.
         // Requiring every substantial token to be long keeps prose with one long URL or hash intact,
         // while the short base64 tail of a wrapped envelope (e.g. "MpMHCKOjvVI=") is still accepted.
-        return trimmed.split(' ').filter { it.isNotEmpty() }.all { it.length >= MIN_TOKEN || isBase64Block(it) }
+        return trimmed.split(WHITESPACE).filter { it.isNotEmpty() }.all { it.length >= MIN_TOKEN || isBase64Block(it) }
     }
 
     /** A short token that is itself pure base64 (the tail of a wrapped envelope). */
