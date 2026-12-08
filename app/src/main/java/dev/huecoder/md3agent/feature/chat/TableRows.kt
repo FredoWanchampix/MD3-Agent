@@ -23,9 +23,6 @@ internal object TableRows {
      */
     const val MAX_ROW_HEIGHT = 200_000
 
-    /** Natural heights are safe to keep as-is; oversized rows must not be re-measured fixed. */
-    const val UNBOUNDED = Int.MAX_VALUE
-
     data class RowPlan(val fixed: Boolean, val heights: List<Int>)
 
     /**
