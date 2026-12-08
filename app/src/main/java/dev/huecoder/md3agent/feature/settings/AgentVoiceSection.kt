@@ -20,7 +20,6 @@ import com.composables.icons.materialsymbols.rounded.Graphic_eq
 import com.composables.icons.materialsymbols.rounded.Record_voice_over
 import dev.huecoder.md3agent.R
 import dev.huecoder.md3agent.data.settings.AgentVoice
-import dev.huecoder.md3agent.data.settings.ApiFormat
 import dev.huecoder.md3agent.data.settings.VoiceProvider
 import dev.huecoder.md3agent.data.settings.VoiceSettings
 import dev.huecoder.md3agent.feature.models.OptionPickerSheet
@@ -40,16 +39,16 @@ internal fun AgentVoiceSection(voice: VoiceSettings, choice: AgentVoice, voiceLi
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HintText(stringResource(R.string.agent_voice_hint))
-        if (voice.providers.isEmpty()) {
+        if (voice.speechProviders.isEmpty()) {
             HintText(stringResource(R.string.agent_voice_no_providers))
             return@Column
         }
-        val chosenId = choice.providerId.takeIf { id -> voice.providers.any { it.id == id } }
+        val chosenId = choice.providerId.takeIf { id -> voice.speechProviders.any { it.id == id } }
         val provider = voice.speechProviderFor(AgentVoice(providerId = chosenId))
         val defaultProviderLabel = stringResource(R.string.agent_voice_default_provider)
         val providerOptions = buildList<DropdownOption<String?>> {
             add(DropdownOption(null, defaultProviderLabel))
-            voice.providers.forEach { add(DropdownOption(it.id, it.name)) }
+            voice.speechProviders.forEach { add(DropdownOption(it.id, it.name)) }
         }
         CardGroup {
             card { shape ->
@@ -114,7 +113,7 @@ private fun AgentVoiceSheet(
         emptyHint = stringResource(R.string.picker_voices_empty),
         loading = voices.loading,
         error = voices.error,
-        onRefresh = { loader.load(provider.asEndpointProfile(), force = true) }.takeIf { provider.format != ApiFormat.OPENAI },
+        onRefresh = { loader.load(provider.asEndpointProfile(), force = true) }.takeIf { provider.format.listsVoices },
         onPick = { option -> onChange(choice.copy(voiceId = option.id, voiceName = option.title.takeIf { it != option.id }.orEmpty())) },
     )
     OptionPickerSheet(tabs = listOf(tab), initialTab = 0, onDismiss = onDismiss)

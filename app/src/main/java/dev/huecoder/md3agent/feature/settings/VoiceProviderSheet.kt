@@ -10,6 +10,7 @@ import com.composables.icons.materialsymbols.rounded.Mic
 import com.composables.icons.materialsymbols.rounded.Record_voice_over
 import dev.huecoder.md3agent.R
 import dev.huecoder.md3agent.data.settings.ApiFormat
+import dev.huecoder.md3agent.data.settings.VoicePurpose
 import dev.huecoder.md3agent.feature.models.OptionPickerSheet
 import dev.huecoder.md3agent.feature.models.PickerOption
 import dev.huecoder.md3agent.feature.models.PickerPage
@@ -22,6 +23,7 @@ internal enum class VoiceSheetTab { RECOGNITION, SPEECH, VOICE }
 @Composable
 internal fun VoiceProviderSheet(
     initial: VoiceSheetTab,
+    purpose: VoicePurpose,
     form: VoiceProviderForm,
     models: Loaded<ModelInfo>,
     voices: Loaded<SpeechVoice>,
@@ -39,47 +41,57 @@ internal fun VoiceProviderSheet(
     val speechMore = remember(speech, labels) { speech.others.map(labels::model) }
     val voiceOptions = remember(voices.items, labels) { voices.items.map(labels::voice) }
     val modelsEmpty = stringResource(R.string.picker_models_empty)
-    val tabs = listOf(
-        PickerPage(
-            title = stringResource(R.string.voice_pick_tab_recognition),
-            icon = MaterialSymbols.Rounded.Mic,
-            selectedId = form.transcriptionModel,
-            options = recognitionOptions,
-            moreOptions = recognitionMore,
-            countLabel = R.plurals.model_picker_count,
-            emptyHint = modelsEmpty,
-            loading = models.loading && form.format != ApiFormat.ELEVENLABS,
-            error = models.error.takeIf { form.format != ApiFormat.ELEVENLABS },
-            onRefresh = onRefresh.takeIf { form.format != ApiFormat.ELEVENLABS },
-            onPick = { option -> onEdit { it.copy(transcriptionModel = option.id) } },
-        ),
-        PickerPage(
-            title = stringResource(R.string.voice_pick_tab_speech),
-            icon = MaterialSymbols.Rounded.Graphic_eq,
-            selectedId = form.speechModel,
-            options = speechOptions,
-            moreOptions = speechMore,
-            countLabel = R.plurals.model_picker_count,
-            emptyHint = modelsEmpty,
-            loading = models.loading,
-            error = models.error,
-            onRefresh = onRefresh,
-            onPick = { option -> onEdit { it.copy(speechModel = option.id) } },
-        ),
-        PickerPage(
-            title = stringResource(R.string.voice_pick_tab_voice),
-            icon = MaterialSymbols.Rounded.Record_voice_over,
-            selectedId = form.speechVoice,
-            options = voiceOptions,
-            countLabel = R.plurals.voice_picker_count,
-            emptyHint = stringResource(R.string.picker_voices_empty),
-            loading = voices.loading,
-            error = voices.error,
-            onRefresh = onRefresh.takeIf { form.format != ApiFormat.OPENAI },
-            onPick = { option -> onEdit { it.withVoice(option) } },
-        ),
+    val recognitionTab = PickerPage(
+        title = stringResource(R.string.voice_pick_tab_recognition),
+        icon = MaterialSymbols.Rounded.Mic,
+        selectedId = form.transcriptionModel,
+        options = recognitionOptions,
+        moreOptions = recognitionMore,
+        countLabel = R.plurals.model_picker_count,
+        emptyHint = modelsEmpty,
+        loading = models.loading && form.format != ApiFormat.ELEVENLABS,
+        error = models.error.takeIf { form.format != ApiFormat.ELEVENLABS },
+        onRefresh = onRefresh.takeIf { form.format != ApiFormat.ELEVENLABS },
+        onPick = { option -> onEdit { it.copy(transcriptionModel = option.id) } },
     )
-    OptionPickerSheet(tabs = tabs, initialTab = initial.ordinal, onDismiss = onDismiss)
+    val speechTab = PickerPage(
+        title = stringResource(R.string.voice_pick_tab_speech),
+        icon = MaterialSymbols.Rounded.Graphic_eq,
+        selectedId = form.speechModel,
+        options = speechOptions,
+        moreOptions = speechMore,
+        countLabel = R.plurals.model_picker_count,
+        emptyHint = modelsEmpty,
+        loading = models.loading,
+        error = models.error,
+        onRefresh = onRefresh,
+        onPick = { option -> onEdit { it.copy(speechModel = option.id) } },
+    )
+    val voiceTab = PickerPage(
+        title = stringResource(R.string.voice_pick_tab_voice),
+        icon = MaterialSymbols.Rounded.Record_voice_over,
+        selectedId = form.speechVoice,
+        options = voiceOptions,
+        countLabel = R.plurals.voice_picker_count,
+        emptyHint = stringResource(R.string.picker_voices_empty),
+        loading = voices.loading,
+        error = voices.error,
+        onRefresh = onRefresh.takeIf { form.format.listsVoices },
+        onPick = { option -> onEdit { it.withVoice(option) } },
+    )
+    val pages = buildList {
+        if (purpose == VoicePurpose.RECOGNITION) {
+            add(VoiceSheetTab.RECOGNITION to recognitionTab)
+        } else {
+            if (form.format.hasVoiceModels) add(VoiceSheetTab.SPEECH to speechTab)
+            add(VoiceSheetTab.VOICE to voiceTab)
+        }
+    }
+    OptionPickerSheet(
+        tabs = pages.map { it.second },
+        initialTab = pages.indexOfFirst { it.first == initial }.coerceAtLeast(0),
+        onDismiss = onDismiss,
+    )
 }
 
 internal fun VoiceProviderForm.withVoice(option: PickerOption) = copy(speechVoice = option.id, speechVoiceName = option.title.takeIf { it != option.id }.orEmpty())

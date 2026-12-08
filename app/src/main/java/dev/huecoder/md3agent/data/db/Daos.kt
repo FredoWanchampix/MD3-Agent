@@ -23,27 +23,7 @@ data class ChatSummary(
     val agentId: String? = null,
 )
 
-data class AttachedFiles(val role: MessageRole, val attachmentsJson: String?, val createdAt: Long)
-
-data class UsageRow(
-    val modelId: String?,
-    val createdAt: Long,
-    val promptTokens: Int,
-    val completionTokens: Int,
-    val cachedTokens: Int?,
-    val costUsd: Double?,
-)
-
-data class MessageNode(val id: String, val parentId: String?, val createdAt: Long)
-
-data class MessageHit(
-    val messageId: String,
-    val chatId: String,
-    val chatTitle: String,
-    val role: MessageRole,
-    val createdAt: Long,
-    val content: String,
-)
+data class AttachedFiles(val messageId: String, val chatId: String, val role: MessageRole, val attachmentsJson: String, val createdAt: Long)
 
 /** id + attachmentsJson, used for attachment garbage collection. */
 data class MessageAttachmentRef(val id: String, val attachmentsJson: String?)
@@ -120,12 +100,32 @@ data class MessageExtras(
 /** Whole `reasoningTraceJson` for rows already classified window-safe. */
 data class MessageTrace(val id: String, val reasoningTraceJson: String?)
 
+data class UsageRow(
+    val modelId: String?,
+    val createdAt: Long,
+    val promptTokens: Int,
+    val completionTokens: Int,
+    val cachedTokens: Int?,
+    val costUsd: Double?,
+)
+
+data class MessageNode(val id: String, val parentId: String?, val createdAt: Long)
+
+data class MessageHit(
+    val messageId: String,
+    val chatId: String,
+    val chatTitle: String,
+    val role: MessageRole,
+    val createdAt: Long,
+    val content: String,
+)
+
 @Dao
 interface ChatDao {
     @Query(
         """
         SELECT c.id, c.title, c.updatedAt, c.modelId, c.folderId, c.iconKey, c.colorKey, c.shapeKey, c.archivedAt, c.trashedAt, c.agentId,
-            (SELECT substr(m.content, 1, 200) FROM messages m
+            (SELECT m.content FROM messages m
              WHERE m.chatId = c.id AND m.role IN ('USER', 'ASSISTANT') AND m.content != ''
              ORDER BY m.createdAt DESC LIMIT 1) AS lastMessage
         FROM chats c
@@ -160,10 +160,10 @@ interface ChatDao {
         WHERE id = :id
         """,
     )
-    suspend fun applyGeneratedLabel(id: String, title: String, iconKey: String?, colorKey: String?, shapeKey: String?)
+    suspend fun applyGeneratedLabel(id: String, title: String, iconKey: String, colorKey: String, shapeKey: String)
 
     @Query("UPDATE chats SET iconKey = :iconKey, colorKey = :colorKey, shapeKey = :shapeKey WHERE id = :id")
-    suspend fun setLook(id: String, iconKey: String?, colorKey: String?, shapeKey: String?)
+    suspend fun setLook(id: String, iconKey: String, colorKey: String, shapeKey: String)
 
     @Query("UPDATE chats SET folderId = :folderId WHERE id IN (:ids)")
     suspend fun moveToFolder(ids: List<String>, folderId: String?)
@@ -185,6 +185,9 @@ interface ChatDao {
 
     @Query("UPDATE chats SET leafId = :leafId WHERE id = :id")
     suspend fun setLeaf(id: String, leafId: String)
+
+    @Query("UPDATE chats SET leafId = :leafId, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun rewind(id: String, leafId: String?, updatedAt: Long)
 
     @Query("UPDATE chats SET providerId = :providerId, modelId = :modelId, reasoningEffort = :reasoningEffort WHERE id = :id")
     suspend fun setModel(id: String, providerId: String?, modelId: String?, reasoningEffort: String?)
@@ -209,7 +212,7 @@ interface ChatDao {
 
     @Query(
         """
-        SELECT m.id AS messageId, m.chatId, c.title AS chatTitle, m.role, m.createdAt, substr(m.content, 1, 8000) AS content
+        SELECT m.id AS messageId, m.chatId, c.title AS chatTitle, m.role, m.createdAt, m.content
         FROM messages m JOIN chats c ON c.id = m.chatId
         WHERE c.trashedAt IS NULL AND m.role IN ('USER', 'ASSISTANT') AND m.content GLOB :query
         ORDER BY m.createdAt DESC
@@ -234,10 +237,6 @@ interface FolderDao {
     suspend fun delete(id: String)
 }
 
-/**
- * Recursive walk of the active branch selecting ONLY the small columns. Heavy TEXT columns are
- * loaded afterwards via [MessagePayloadLoader]. See [MessageMeta] for the rationale.
- */
 private const val ACTIVE_PATH_META = """
     WITH RECURSIVE path(id, parentId, depth) AS (
         SELECT m.id, m.parentId, 0 FROM messages m WHERE m.id = (SELECT leafId FROM chats WHERE id = :chatId)
@@ -296,6 +295,8 @@ private const val CHUNK_TRACE = """
     SELECT substr(src.t, chunks.off, :chunk) FROM chunks, src ORDER BY chunks.off
 """
 
+
+
 @Dao
 abstract class MessageDao {
     @Query(ACTIVE_PATH_META)
@@ -309,6 +310,15 @@ abstract class MessageDao {
 
     @Query("SELECT $META_COLUMNS FROM messages WHERE id = :id")
     abstract suspend fun getMeta(id: String): MessageMeta?
+
+    @Query("SELECT id, parentId, createdAt FROM messages WHERE chatId = :chatId AND role = 'USER'")
+    abstract fun observeUserNodes(chatId: String): Flow<List<MessageNode>>
+
+    @Query("SELECT id, parentId, createdAt FROM messages WHERE chatId = :chatId")
+    abstract suspend fun nodes(chatId: String): List<MessageNode>
+
+    @Query("SELECT leafId FROM chats WHERE id = :chatId")
+    abstract suspend fun leafOf(chatId: String): String?
 
     @Query("SELECT id, parentId, createdAt FROM messages WHERE chatId = :chatId AND role = 'USER'")
     abstract fun observeUserNodes(chatId: String): Flow<List<MessageNode>>
@@ -408,7 +418,7 @@ abstract class MessageDao {
 
     @Query(
         """
-        SELECT m.role, m.attachmentsJson, m.createdAt FROM messages m JOIN chats c ON c.id = m.chatId
+        SELECT m.id AS messageId, m.chatId AS chatId, m.role, m.attachmentsJson, m.createdAt FROM messages m JOIN chats c ON c.id = m.chatId
         WHERE m.attachmentsJson IS NOT NULL AND c.trashedAt IS NULL
         ORDER BY m.createdAt DESC
         """,

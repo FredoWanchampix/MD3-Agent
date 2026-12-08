@@ -16,6 +16,7 @@ import dev.huecoder.md3agent.data.db.MessageRole
 import dev.huecoder.md3agent.data.db.MessageStatus
 import dev.huecoder.md3agent.data.db.TitleSource
 import dev.huecoder.md3agent.data.settings.ModelSelection
+import dev.huecoder.md3agent.llm.TokenUsage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -23,7 +24,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
-
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 
 data class ChatBranch(val messages: List<MessageEntity>, val versions: Map<String, MessageVersions>)
@@ -34,6 +36,7 @@ class ChatRepository(
     private val folderDao: FolderDao,
     private val attachments: AttachmentStore,
     private val drafts: ChatDrafts,
+    private val forgetChanges: suspend (String) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /**
@@ -100,6 +103,21 @@ class ChatRepository(
                 .copy(attachmentsJson = Attachment.encode(attached), contextNote = contextNote),
         )
 
+    suspend fun appendCompaction(chatId: String, modelId: String, summary: String, usage: TokenUsage): MessageEntity {
+        val now = clock()
+        val row = append(
+            newMessage(chatId, MessageRole.COMPACTION, summary, MessageStatus.COMPLETE, modelId).copy(
+                finishedAt = now,
+                promptTokens = usage.promptTokens,
+                completionTokens = usage.completionTokens,
+                cachedTokens = usage.cachedTokens.takeIf { it > 0 },
+                costUsd = usage.costUsd,
+            ),
+        )
+        chatDao.touch(chatId, now)
+        return row
+    }
+
     suspend fun appendToolResult(chatId: String, toolCallId: String, content: String, status: MessageStatus, attached: List<Attachment>): MessageEntity =
         append(
             newMessage(chatId, MessageRole.TOOL, content, status, modelId = null)
@@ -126,6 +144,11 @@ class ChatRepository(
         return edited
     }
 
+    suspend fun revertBefore(chatId: String, messageId: String) {
+        val meta = messageDao.getMeta(messageId)?.takeIf { it.chatId == chatId } ?: return
+        chatDao.rewind(chatId, meta.parentId, clock())
+    }
+
     suspend fun selectVersion(chatId: String, messageId: String) {
         chatDao.setLeaf(chatId, MessageBranches.newestLeaf(messageDao.nodes(chatId), messageId))
     }
@@ -148,6 +171,22 @@ class ChatRepository(
         )
         messageDao.fork(fork, copies)
         return fork
+    }
+
+    suspend fun exportTo(chatIds: Collection<String>, output: OutputStream) {
+        val archived = chatIds.mapNotNull { id -> chatDao.get(id)?.let { ArchivedChat(it, payloadLoader.loadFull(messageDao.allMeta(id))) } }
+        ChatArchive.write(output, archived, attachments::file)
+    }
+
+    suspend fun importFrom(input: InputStream): List<String> {
+        val imported = ChatArchive.read(input, attachments)
+        try {
+            imported.forEach { messageDao.fork(it.chat, it.messages) }
+        } catch (e: Exception) {
+            attachments.delete(imported.flatMap { it.messages }.flatMap { Attachment.decode(it.attachmentsJson) })
+            throw e
+        }
+        return imported.map { it.chat.id }
     }
 
     suspend fun reopen(failed: MessageEntity, modelId: String): MessageEntity =
@@ -222,6 +261,7 @@ class ChatRepository(
 
     private suspend fun delete(chatId: String) {
         val attached = messageDao.attachmentRefs(chatId).flatMap { Attachment.decode(it.attachmentsJson) } + drafts.read(chatId).attachments
+        forgetChanges(chatId)
         chatDao.delete(chatId)
         drafts.forget(chatId)
         releaseUnused(attached)
