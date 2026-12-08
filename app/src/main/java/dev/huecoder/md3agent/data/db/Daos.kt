@@ -320,15 +320,6 @@ abstract class MessageDao {
     @Query("SELECT leafId FROM chats WHERE id = :chatId")
     abstract suspend fun leafOf(chatId: String): String?
 
-    @Query("SELECT id, parentId, createdAt FROM messages WHERE chatId = :chatId AND role = 'USER'")
-    abstract fun observeUserNodes(chatId: String): Flow<List<MessageNode>>
-
-    @Query("SELECT id, parentId, createdAt FROM messages WHERE chatId = :chatId")
-    abstract suspend fun nodes(chatId: String): List<MessageNode>
-
-    @Query("SELECT leafId FROM chats WHERE id = :chatId")
-    abstract suspend fun leafOf(chatId: String): String?
-
     // ---- Large-column loading (window-safe). See MessagePayloadLoader / MessageLoadPlan. ----
 
     /** Character lengths of every heavy column, to classify rows as batch-safe or oversized. */
