@@ -125,7 +125,7 @@ interface ChatDao {
     @Query(
         """
         SELECT c.id, c.title, c.updatedAt, c.modelId, c.folderId, c.iconKey, c.colorKey, c.shapeKey, c.archivedAt, c.trashedAt, c.agentId,
-            (SELECT m.content FROM messages m
+            (SELECT substr(m.content, 1, 200) FROM messages m
              WHERE m.chatId = c.id AND m.role IN ('USER', 'ASSISTANT') AND m.content != ''
              ORDER BY m.createdAt DESC LIMIT 1) AS lastMessage
         FROM chats c
@@ -212,7 +212,7 @@ interface ChatDao {
 
     @Query(
         """
-        SELECT m.id AS messageId, m.chatId, c.title AS chatTitle, m.role, m.createdAt, m.content
+        SELECT m.id AS messageId, m.chatId, c.title AS chatTitle, m.role, m.createdAt, substr(m.content, 1, 8000) AS content
         FROM messages m JOIN chats c ON c.id = m.chatId
         WHERE c.trashedAt IS NULL AND m.role IN ('USER', 'ASSISTANT') AND m.content GLOB :query
         ORDER BY m.createdAt DESC
