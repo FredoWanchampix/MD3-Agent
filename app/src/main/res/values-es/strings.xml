@@ -1235,4 +1235,37 @@
     <string name="overlay_screenshot">Captura</string>
     <string name="overlay_screenshot_failed">No se pudo hacer la captura: %1$s</string>
     <string name="overlay_screenshot_no_phone_control">El control del teléfono está desactivado. Actívalo en Ajustes > Accesibilidad.</string>
+    <string name="home_export">Exportar chats a un archivo</string>
+    <string name="home_import">Importar chats desde un archivo</string>
+    <string name="home_transfer_failed">No se pudo leer o escribir el archivo de chats</string>
+    <string name="settings_backup">Exportar e importar</string>
+    <string name="settings_backup_summary">Chats, ajustes, memoria, skills</string>
+    <string name="backup_export">Exportar</string>
+    <string name="backup_export_chats">Chats</string>
+    <string name="backup_export_settings">Ajustes</string>
+    <string name="backup_export_memory">Memoria</string>
+    <string name="backup_export_skills">Skills</string>
+    <string name="backup_attachments">Adjuntos</string>
+    <string name="backup_secrets">Claves de API e inicios de sesión</string>
+    <string name="backup_import">Importar</string>
+    <string name="backup_import_note">Los chats y la memoria se combinan por ID y gana el más reciente. Los ajustes se reemplazan.</string>
+    <string name="backup_import_title">Importar copia</string>
+    <string name="backup_import_chats">Chats: %1$d nuevos, %2$d reemplazados, %3$d sin cambios</string>
+    <string name="backup_import_memory">Memoria: %1$d nuevas, %2$d reemplazadas, %3$d sin cambios</string>
+    <string name="backup_import_settings">Ajustes: se reemplazarán</string>
+    <string name="backup_import_attachments">Adjuntos: %1$d archivos</string>
+    <string name="backup_import_skills">Skills: %1$d</string>
+    <string name="backup_import_unreadable">No reconocidos: %1$d archivos</string>
+    <string name="backup_import_nothing">No hay nada nuevo que importar</string>
+    <string name="backup_import_confirm">Importar</string>
+    <string name="backup_import_cancel">Cancelar</string>
+    <string name="backup_import_close">Cerrar</string>
+    <string name="backup_saved">Guardado</string>
+    <string name="backup_imported">Importado</string>
+    <string name="backup_failed">Error: %1$s</string>
+    <plurals name="home_notice_imported">
+        <item quantity="one">Chat importado</item>
+        <item quantity="many">%1$d chats importados</item>
+        <item quantity="other">%1$d chats importados</item>
+    </plurals>
 </resources>

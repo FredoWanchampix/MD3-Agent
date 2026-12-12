@@ -1207,4 +1207,35 @@
     <string name="overlay_screenshot">Chụp màn hình</string>
     <string name="overlay_screenshot_failed">Không thể chụp màn hình: %1$s</string>
     <string name="overlay_screenshot_no_phone_control">Điều khiển điện thoại đang tắt. Bật trong Cài đặt > Hỗ trợ tiếp cận.</string>
+    <string name="home_export">Xuất cuộc trò chuyện ra tệp</string>
+    <string name="home_import">Nhập cuộc trò chuyện từ tệp</string>
+    <string name="home_transfer_failed">Không đọc hoặc ghi được tệp trò chuyện</string>
+    <string name="settings_backup">Xuất và nhập</string>
+    <string name="settings_backup_summary">Trò chuyện, cài đặt, bộ nhớ, skill</string>
+    <string name="backup_export">Xuất</string>
+    <string name="backup_export_chats">Trò chuyện</string>
+    <string name="backup_export_settings">Cài đặt</string>
+    <string name="backup_export_memory">Bộ nhớ</string>
+    <string name="backup_export_skills">Skill</string>
+    <string name="backup_attachments">Tệp đính kèm</string>
+    <string name="backup_secrets">Khóa API và đăng nhập</string>
+    <string name="backup_import">Nhập</string>
+    <string name="backup_import_note">Trò chuyện và bộ nhớ được gộp theo ID, bản mới hơn thắng. Cài đặt sẽ bị thay thế.</string>
+    <string name="backup_import_title">Nhập bản sao lưu</string>
+    <string name="backup_import_chats">Trò chuyện: %1$d mới, %2$d sẽ thay thế, %3$d không đổi</string>
+    <string name="backup_import_memory">Bộ nhớ: %1$d mới, %2$d sẽ thay thế, %3$d không đổi</string>
+    <string name="backup_import_settings">Cài đặt: sẽ bị thay thế</string>
+    <string name="backup_import_attachments">Tệp đính kèm: %1$d tệp</string>
+    <string name="backup_import_skills">Skill: %1$d</string>
+    <string name="backup_import_unreadable">Không nhận dạng được: %1$d tệp</string>
+    <string name="backup_import_nothing">Không có gì mới để nhập</string>
+    <string name="backup_import_confirm">Nhập</string>
+    <string name="backup_import_cancel">Hủy</string>
+    <string name="backup_import_close">Đóng</string>
+    <string name="backup_saved">Đã lưu</string>
+    <string name="backup_imported">Đã nhập</string>
+    <string name="backup_failed">Thất bại: %1$s</string>
+    <plurals name="home_notice_imported">
+        <item quantity="other">Đã nhập %1$d cuộc trò chuyện</item>
+    </plurals>
 </resources>

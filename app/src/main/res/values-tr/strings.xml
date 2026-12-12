@@ -1221,4 +1221,36 @@
     <string name="overlay_screenshot">Ekran görüntüsü</string>
     <string name="overlay_screenshot_failed">Ekran görüntüsü alınamadı: %1$s</string>
     <string name="overlay_screenshot_no_phone_control">Telefon kontrolü kapalı. Ayarlar > Erişilebilirlik bölümünden açın.</string>
+    <string name="home_export">Sohbetleri bir dosyaya dışa aktar</string>
+    <string name="home_import">Sohbetleri bir dosyadan içe aktar</string>
+    <string name="home_transfer_failed">Sohbet dosyası okunamadı veya yazılamadı</string>
+    <string name="settings_backup">Dışa ve içe aktarma</string>
+    <string name="settings_backup_summary">Sohbetler, ayarlar, bellek, skiller</string>
+    <string name="backup_export">Dışa aktar</string>
+    <string name="backup_export_chats">Sohbetler</string>
+    <string name="backup_export_settings">Ayarlar</string>
+    <string name="backup_export_memory">Bellek</string>
+    <string name="backup_export_skills">Skiller</string>
+    <string name="backup_attachments">Ekler</string>
+    <string name="backup_secrets">API anahtarları ve oturumlar</string>
+    <string name="backup_import">İçe aktar</string>
+    <string name="backup_import_note">Sohbetler ve bellek ID\'ye göre birleştirilir, yeni olan kazanır. Ayarlar değiştirilir.</string>
+    <string name="backup_import_title">Yedeği içe aktar</string>
+    <string name="backup_import_chats">Sohbetler: %1$d yeni, %2$d değişecek, %3$d aynı</string>
+    <string name="backup_import_memory">Bellek: %1$d yeni, %2$d değişecek, %3$d aynı</string>
+    <string name="backup_import_settings">Ayarlar: değiştirilecek</string>
+    <string name="backup_import_attachments">Ekler: %1$d dosya</string>
+    <string name="backup_import_skills">Skiller: %1$d</string>
+    <string name="backup_import_unreadable">Tanınmadı: %1$d dosya</string>
+    <string name="backup_import_nothing">İçe aktarılacak yeni bir şey yok</string>
+    <string name="backup_import_confirm">İçe aktar</string>
+    <string name="backup_import_cancel">İptal</string>
+    <string name="backup_import_close">Kapat</string>
+    <string name="backup_saved">Kaydedildi</string>
+    <string name="backup_imported">İçe aktarıldı</string>
+    <string name="backup_failed">Başarısız: %1$s</string>
+    <plurals name="home_notice_imported">
+        <item quantity="one">Sohbet içe aktarıldı</item>
+        <item quantity="other">%1$d sohbet içe aktarıldı</item>
+    </plurals>
 </resources>
