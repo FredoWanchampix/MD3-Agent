@@ -1260,7 +1260,7 @@
     <string name="overlay_screenshot_failed">Не удалось сделать снимок экрана: %1$s</string>
     <string name="overlay_screenshot_no_phone_control">Управление телефоном выключено. Включите его в Настройки > Специальные возможности.</string>
     <string name="settings_backup">Экспорт и импорт</string>
-    <string name="settings_backup_summary">Чаты, настройки, память и навыки в файл</string>
+    <string name="settings_backup_summary">Чаты, настройки, память, навыки</string>
     <string name="backup_export">Экспорт</string>
     <string name="backup_export_chats">Чаты</string>
     <string name="backup_export_settings">Настройки</string>

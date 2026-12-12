@@ -1258,7 +1258,7 @@
     <string name="overlay_screenshot_failed">Could not take a screenshot: %1$s</string>
     <string name="overlay_screenshot_no_phone_control">Phone control is off. Turn it on in Settings > Accessibility.</string>
     <string name="settings_backup">Export and import</string>
-    <string name="settings_backup_summary">Chats, settings, memory and skills in a file</string>
+    <string name="settings_backup_summary">Chats, settings, memory, skills</string>
     <string name="backup_export">Export</string>
     <string name="backup_export_chats">Chats</string>
     <string name="backup_export_settings">Settings</string>
