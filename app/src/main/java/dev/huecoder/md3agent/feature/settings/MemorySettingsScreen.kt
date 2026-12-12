@@ -41,6 +41,7 @@ import dev.huecoder.md3agent.data.memory.MemoryStore
 import dev.huecoder.md3agent.data.settings.EmbeddingKind
 import dev.huecoder.md3agent.ui.components.parentViewModel
 import dev.huecoder.md3agent.ui.components.SaveAction
+import dev.huecoder.md3agent.data.backup.ExportOptions
 import dev.huecoder.md3agent.ui.components.SettingsScaffold
 import dev.huecoder.md3agent.ui.components.ShapeBadge
 import dev.huecoder.md3agent.ui.components.appViewModel
@@ -70,6 +71,7 @@ fun MemorySettingsScreen(onBack: () -> Unit, onOpenPage: (String) -> Unit) {
     SettingsScaffold(
         title = stringResource(R.string.settings_memory),
         onBack = onBack,
+        actions = { ExportButton("memory", ExportOptions(memory = true)) },
         save = save?.takeIf { it.isDirty },
     ) { padding ->
         val current = embedding ?: return@SettingsScaffold

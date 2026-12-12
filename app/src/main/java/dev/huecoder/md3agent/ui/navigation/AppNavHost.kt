@@ -50,6 +50,8 @@ import dev.huecoder.md3agent.feature.settings.PhoneUseSettingsScreen
 import dev.huecoder.md3agent.feature.settings.MemorySettingsScreen
 import dev.huecoder.md3agent.feature.settings.SkillsScreen
 import dev.huecoder.md3agent.feature.settings.UsageScreen
+import dev.huecoder.md3agent.feature.main.UpdateDownloadDialog
+import dev.huecoder.md3agent.feature.settings.BackupScreen
 import dev.huecoder.md3agent.feature.settings.NetworkSettingsScreen
 import dev.huecoder.md3agent.feature.settings.NotificationSettingsScreen
 import dev.huecoder.md3agent.feature.settings.ProviderEditorScreen
@@ -86,6 +88,7 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
     val navController = rememberNavController()
     val backMotion = rememberBackMotion(navController)
     var homeRequest by remember { mutableStateOf<LaunchTarget?>(null) }
+    UpdateDownloadDialog(container.updateDownloader)
     LaunchedEffect(chatToOpen) {
         val chatId = chatToOpen ?: return@LaunchedEffect
         navController.navigate(ChatRoute(chatId)) { popUpTo(HomeRoute) }
@@ -143,6 +146,7 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
                     mcp = { navController.navigate(McpServersRoute) },
                     skills = { navController.navigate(SkillsRoute) },
                     usage = { navController.navigate(UsageRoute) },
+                    backup = { navController.navigate(BackupRoute) },
                     mode = { navController.navigate(ModeRoute) },
                     editAgent = { navController.navigate(AgentEditorRoute(it)) },
                 ),
@@ -232,6 +236,7 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
         screen<ToolSettingsRoute>(backMotion) { ToolSettingsScreen(onBack = navController::popBackStack) }
         screen<SkillsRoute>(backMotion) { SkillsScreen(onBack = navController::popBackStack) }
         screen<UsageRoute>(backMotion) { UsageScreen(onBack = navController::popBackStack) }
+        screen<BackupRoute>(backMotion) { BackupScreen(onBack = navController::popBackStack) }
         screen<RemindersRoute>(backMotion) { RemindersScreen(onBack = navController::popBackStack) }
         screen<DeviceAccessRoute>(backMotion) { DeviceAccessScreen(onBack = navController::popBackStack) }
         screen<NotificationSettingsRoute>(backMotion) { NotificationSettingsScreen(onBack = navController::popBackStack) }

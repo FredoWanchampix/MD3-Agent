@@ -4,11 +4,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
@@ -29,6 +27,7 @@ import com.composables.icons.materialsymbols.rounded.Network_check
 import com.composables.icons.materialsymbols.rounded.Open_in_new
 import com.composables.icons.materialsymbols.rounded.Sync
 import dev.huecoder.md3agent.R
+import dev.huecoder.md3agent.ui.components.spinWhile
 import dev.huecoder.md3agent.data.settings.ApiFormat
 import dev.huecoder.md3agent.data.settings.HeaderEntry
 import dev.huecoder.md3agent.data.settings.ProviderProfile
@@ -144,11 +143,7 @@ internal fun TestCard(
         shape = shape,
         onClick = onTest.takeIf { enabled && !running },
         trailing = {
-            if (running) {
-                LoadingIndicator(Modifier.size(TEST_INDICATOR_SIZE))
-            } else {
-                Icon(MaterialSymbols.Rounded.Sync, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Icon(MaterialSymbols.Rounded.Sync, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.spinWhile(running))
         },
     )
 }
@@ -165,4 +160,3 @@ internal fun LinkCard(icon: ImageVector, title: String, summary: String, onClick
     )
 }
 
-private val TEST_INDICATOR_SIZE = 32.dp

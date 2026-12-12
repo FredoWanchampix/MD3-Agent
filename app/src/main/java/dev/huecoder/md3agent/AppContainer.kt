@@ -1,6 +1,7 @@
 package dev.huecoder.md3agent
 
 import android.content.Context
+import dev.huecoder.md3agent.data.backup.BackupManager
 import dev.huecoder.md3agent.data.files.ChatSentFiles
 import dev.huecoder.md3agent.data.files.FileLibrary
 import dev.huecoder.md3agent.data.files.RemovalFallback
@@ -31,6 +32,7 @@ import dev.huecoder.md3agent.tools.chats.ListChatsTool
 import dev.huecoder.md3agent.tools.chats.ReadChatTool
 import dev.huecoder.md3agent.tools.chats.SearchMessagesTool
 import dev.huecoder.md3agent.data.updates.UpdateChecker
+import dev.huecoder.md3agent.data.updates.UpdateDownloader
 import dev.huecoder.md3agent.data.chat.ChatRepository
 import dev.huecoder.md3agent.data.db.AppDatabase
 import dev.huecoder.md3agent.data.memory.MemoryStore
@@ -163,6 +165,7 @@ class AppContainer(context: Context) {
     val skills = SkillStore(File(appContext.filesDir, SKILLS_DIR))
     val skillInstaller = SkillInstaller(httpClients, skills)
     val skillSearch = SkillSearchClient(httpClients)
+    val backup = BackupManager(appContext, database.chatDao(), database.messageDao(), database.folderDao(), database.memoryDao(), settings, attachments, skills)
     val completions = ChatCompletionClient(httpClients, health.streamDiagnostics(), chatGptAuthorizer)
     val modelCatalogClient = ModelCatalogClient(httpClients, chatGptAuthorizer)
     val voiceList = VoiceListClient(httpClients)
@@ -265,6 +268,7 @@ class AppContainer(context: Context) {
     }
 
     val updates = UpdateChecker(httpClients, BuildConfig.VERSION_NAME)
+    val updateDownloader = UpdateDownloader(appContext, applicationScope, BuildConfig.VERSION_NAME)
 
     val approvals = ToolApprovals()
 

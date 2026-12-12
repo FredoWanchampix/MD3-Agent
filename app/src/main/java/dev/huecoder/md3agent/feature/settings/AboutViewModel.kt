@@ -3,6 +3,7 @@ package dev.huecoder.md3agent.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.huecoder.md3agent.data.updates.UpdateChecker
+import dev.huecoder.md3agent.data.updates.UpdateDownloader
 import dev.huecoder.md3agent.data.updates.UpdateStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,7 +16,9 @@ sealed interface UpdateCheck {
     data class Done(val status: UpdateStatus) : UpdateCheck
 }
 
-class AboutViewModel(private val updates: UpdateChecker) : ViewModel() {
+class AboutViewModel(private val updates: UpdateChecker, private val downloader: UpdateDownloader) : ViewModel() {
+    fun download(offer: UpdateStatus.Available) = downloader.start(offer)
+
     private val _check = MutableStateFlow<UpdateCheck>(UpdateCheck.Idle)
     val check: StateFlow<UpdateCheck> = _check.asStateFlow()
 
