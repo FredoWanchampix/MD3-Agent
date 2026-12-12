@@ -12,6 +12,7 @@ import dev.huecoder.md3agent.data.db.MemoryDao
 import dev.huecoder.md3agent.data.db.MemoryEntity
 import dev.huecoder.md3agent.data.db.MessageDao
 import dev.huecoder.md3agent.data.db.MessageEntity
+import dev.huecoder.md3agent.data.db.MessagePayloadLoader
 import dev.huecoder.md3agent.data.settings.SettingsRepository
 import dev.huecoder.md3agent.skills.SkillBundle
 import dev.huecoder.md3agent.skills.SkillFrontmatter
@@ -82,6 +83,7 @@ class BackupManager(
     private val context: Context,
     private val chatDao: ChatDao,
     private val messageDao: MessageDao,
+    private val messageLoader: MessagePayloadLoader,
     private val folderDao: FolderDao,
     private val memoryDao: MemoryDao,
     private val settings: SettingsRepository,
@@ -91,7 +93,7 @@ class BackupManager(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     suspend fun export(options: ExportOptions, output: OutputStream) = withContext(Dispatchers.IO) {
-        val bundles = if (options.chats) chatDao.all().map { ChatBundle(it, messageDao.all(it.id)) } else emptyList()
+        val bundles = if (options.chats) chatDao.all().map { ChatBundle(it, messageLoader.loadFull(messageDao.allMeta(it.id))) } else emptyList()
         val file = BackupFile(
             secrets = options.secrets,
             folders = if (options.chats) folderDao.all() else emptyList(),

@@ -2,6 +2,7 @@ package dev.huecoder.md3agent
 
 import android.content.Context
 import dev.huecoder.md3agent.data.backup.BackupManager
+import dev.huecoder.md3agent.data.db.MessagePayloadLoader
 import dev.huecoder.md3agent.data.files.ChatSentFiles
 import dev.huecoder.md3agent.data.files.FileLibrary
 import dev.huecoder.md3agent.data.files.RemovalFallback
@@ -165,7 +166,7 @@ class AppContainer(context: Context) {
     val skills = SkillStore(File(appContext.filesDir, SKILLS_DIR))
     val skillInstaller = SkillInstaller(httpClients, skills)
     val skillSearch = SkillSearchClient(httpClients)
-    val backup = BackupManager(appContext, database.chatDao(), database.messageDao(), database.folderDao(), database.memoryDao(), settings, attachments, skills)
+    val backup = BackupManager(appContext, database.chatDao(), database.messageDao(), MessagePayloadLoader(database.messageDao()), database.folderDao(), database.memoryDao(), settings, attachments, skills)
     val completions = ChatCompletionClient(httpClients, health.streamDiagnostics(), chatGptAuthorizer)
     val modelCatalogClient = ModelCatalogClient(httpClients, chatGptAuthorizer)
     val voiceList = VoiceListClient(httpClients)
