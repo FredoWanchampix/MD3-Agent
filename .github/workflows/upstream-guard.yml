@@ -1,0 +1,60 @@
+name: Upstream merge guard
+
+# Защита от неожиданного обновления форка на upstream.
+# Запускается ТОЛЬКО вручную и блокирует слияние, пока в форке есть наши коммиты.
+# Автоматического слияния нет ни по расписанию, ни по push.
+on:
+  workflow_dispatch:
+    inputs:
+      allow:
+        description: "Разрешить слияние апстрима, несмотря на наши изменения"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Count our own commits
+        id: ours
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main >/dev/null 2>&1 || true
+          git fetch --no-tags https://github.com/huecoder/MD3-Agent.git main:upstream-main >/dev/null 2>&1 || true
+          base=$(git merge-base HEAD upstream-main || echo "")
+          if [ -z "$base" ]; then echo "count=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "count=$(git rev-list --count "$base"..HEAD)" >> "$GITHUB_OUTPUT"
+          echo "behind=$(git rev-list --count HEAD..upstream-main)" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse unless explicitly allowed
+        if: steps.ours.outputs.count != '0' && github.event.inputs.allow != 'true'
+        run: |
+          echo "::error::В форке ${{ steps.ours.outputs.count }} наших коммитов. Слияние апстрима выполняется только с allow=true."
+          exit 1
+
+      - name: Nothing to merge
+        if: steps.ours.outputs.behind == '0'
+        run: echo "Форк не отстаёт от апстрима, сливать нечего."
+
+      - name: Merge upstream through the official API
+        if: steps.ours.outputs.behind != '0' && (steps.ours.outputs.count == '0' || github.event.inputs.allow == 'true')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -sS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/merge-upstream" \
+            -d '{"branch":"main"}' -o response.json -w "HTTP %{http_code}\n"
+          cat response.json
