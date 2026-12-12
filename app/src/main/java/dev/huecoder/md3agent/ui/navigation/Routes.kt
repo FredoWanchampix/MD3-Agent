@@ -40,6 +40,9 @@ data object SkillsRoute
 data object UsageRoute
 
 @Serializable
+data object BackupRoute
+
+@Serializable
 data object RemindersRoute
 
 @Serializable

@@ -83,6 +83,7 @@ import dev.huecoder.md3agent.ui.components.AppBottomSheet
 import dev.huecoder.md3agent.ui.components.CheckSwitch
 import dev.huecoder.md3agent.ui.components.SearchField
 import dev.huecoder.md3agent.ui.components.SectionHeader
+import dev.huecoder.md3agent.data.backup.ExportOptions
 import dev.huecoder.md3agent.ui.components.SettingsScaffold
 import dev.huecoder.md3agent.ui.components.ShapeBadge
 import dev.huecoder.md3agent.ui.components.appViewModel
@@ -115,6 +116,7 @@ fun SkillsScreen(onBack: () -> Unit) {
     SettingsScaffold(
         title = stringResource(R.string.settings_skills),
         onBack = onBack,
+        actions = { ExportButton("skills", ExportOptions(skills = true)) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { adding = true },

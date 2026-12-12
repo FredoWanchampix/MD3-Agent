@@ -9,12 +9,12 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
 
-@Serializable
 @Entity(
     tableName = "chats",
     indices = [Index("updatedAt"), Index("folderId")],
     foreignKeys = [ForeignKey(entity = FolderEntity::class, parentColumns = ["id"], childColumns = ["folderId"], onDelete = ForeignKey.SET_NULL)],
 )
+@Serializable
 data class ChatEntity(
     @PrimaryKey val id: String,
     val title: String,
@@ -41,6 +41,7 @@ val ChatEntity.selection: ModelSelection?
 enum class TitleSource { FIRST_MESSAGE, GENERATED, USER }
 
 @Entity(tableName = "folders")
+@Serializable
 data class FolderEntity(
     @PrimaryKey val id: String,
     val name: String,
@@ -55,7 +56,6 @@ enum class MessageRole { SYSTEM, USER, ASSISTANT, TOOL, COMPACTION }
 @Serializable
 enum class MessageStatus { COMPLETE, STREAMING, ERROR, CANCELLED }
 
-@Serializable
 @Entity(
     tableName = "messages",
     foreignKeys = [
@@ -68,6 +68,7 @@ enum class MessageStatus { COMPLETE, STREAMING, ERROR, CANCELLED }
     ],
     indices = [Index(value = ["chatId", "createdAt"])],
 )
+@Serializable
 data class MessageEntity(
     @PrimaryKey val id: String,
     val chatId: String,
@@ -94,6 +95,7 @@ data class MessageEntity(
 enum class MemoryTier { INSTANT, LONG_TERM }
 
 @Entity(tableName = "memories", indices = [Index("tier")])
+@Serializable
 data class MemoryEntity(
     @PrimaryKey val id: String,
     val tier: MemoryTier,
