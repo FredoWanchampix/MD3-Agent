@@ -1098,6 +1098,12 @@
     <string name="update_prompt_changelog">Novedades en GitHub</string>
     <string name="update_prompt_install">Actualizar</string>
     <string name="update_prompt_later">Más tarde</string>
+    <string name="update_downloading">Descargando la versión %1$s. Puedes cambiar a otras apps, la descarga continúa.</string>
+    <string name="update_failed">La descarga no terminó. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="update_ready">La versión %1$s está descargada y lista para instalar.</string>
+    <string name="update_retry">Reintentar</string>
+    <string name="update_install_now">Instalar</string>
+    <string name="update_close">Cerrar</string>
     <string name="home_folder_edit">Editar carpeta</string>
     <string name="home_folders">Carpetas</string>
     <string name="home_menu">Menú</string>

@@ -50,6 +50,7 @@ import dev.huecoder.md3agent.feature.settings.PhoneUseSettingsScreen
 import dev.huecoder.md3agent.feature.settings.MemorySettingsScreen
 import dev.huecoder.md3agent.feature.settings.SkillsScreen
 import dev.huecoder.md3agent.feature.settings.UsageScreen
+import dev.huecoder.md3agent.feature.main.UpdateDownloadDialog
 import dev.huecoder.md3agent.feature.settings.BackupScreen
 import dev.huecoder.md3agent.feature.settings.NetworkSettingsScreen
 import dev.huecoder.md3agent.feature.settings.NotificationSettingsScreen
@@ -87,6 +88,7 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
     val navController = rememberNavController()
     val backMotion = rememberBackMotion(navController)
     var homeRequest by remember { mutableStateOf<LaunchTarget?>(null) }
+    UpdateDownloadDialog(container.updateDownloader)
     LaunchedEffect(chatToOpen) {
         val chatId = chatToOpen ?: return@LaunchedEffect
         navController.navigate(ChatRoute(chatId)) { popUpTo(HomeRoute) }

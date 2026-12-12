@@ -32,6 +32,7 @@ import dev.huecoder.md3agent.tools.chats.ListChatsTool
 import dev.huecoder.md3agent.tools.chats.ReadChatTool
 import dev.huecoder.md3agent.tools.chats.SearchMessagesTool
 import dev.huecoder.md3agent.data.updates.UpdateChecker
+import dev.huecoder.md3agent.data.updates.UpdateDownloader
 import dev.huecoder.md3agent.data.chat.ChatRepository
 import dev.huecoder.md3agent.data.db.AppDatabase
 import dev.huecoder.md3agent.data.memory.MemoryStore
@@ -267,6 +268,7 @@ class AppContainer(context: Context) {
     }
 
     val updates = UpdateChecker(httpClients, BuildConfig.VERSION_NAME)
+    val updateDownloader = UpdateDownloader(appContext, applicationScope, BuildConfig.VERSION_NAME)
 
     val approvals = ToolApprovals()
 

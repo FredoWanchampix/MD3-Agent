@@ -1084,6 +1084,12 @@
     <string name="update_prompt_changelog">GitHub’daki yenilikler</string>
     <string name="update_prompt_install">Güncelle</string>
     <string name="update_prompt_later">Sonra</string>
+    <string name="update_downloading">%1$s sürümü indiriliyor. Başka uygulamalara geçebilirsin, indirme devam eder.</string>
+    <string name="update_failed">İndirme tamamlanmadı. Bağlantını kontrol edip tekrar dene.</string>
+    <string name="update_ready">%1$s sürümü indirildi ve kurulmaya hazır.</string>
+    <string name="update_retry">Tekrar dene</string>
+    <string name="update_install_now">Kur</string>
+    <string name="update_close">Kapat</string>
     <string name="home_folder_edit">Klasörü düzenle</string>
     <string name="home_folders">Klasörler</string>
     <string name="home_menu">Menü</string>

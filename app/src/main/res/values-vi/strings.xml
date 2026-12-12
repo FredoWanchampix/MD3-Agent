@@ -1070,6 +1070,12 @@
     <string name="update_prompt_changelog">Có gì mới trên GitHub</string>
     <string name="update_prompt_install">Cập nhật</string>
     <string name="update_prompt_later">Để sau</string>
+    <string name="update_downloading">Đang tải phiên bản %1$s. Bạn có thể chuyển sang ứng dụng khác, quá trình tải vẫn tiếp tục.</string>
+    <string name="update_failed">Tải xuống chưa hoàn tất. Hãy kiểm tra kết nối rồi thử lại.</string>
+    <string name="update_ready">Phiên bản %1$s đã tải xong và sẵn sàng cài đặt.</string>
+    <string name="update_retry">Thử lại</string>
+    <string name="update_install_now">Cài đặt</string>
+    <string name="update_close">Đóng</string>
     <string name="home_folder_edit">Sửa thư mục</string>
     <string name="home_folders">Thư mục</string>
     <string name="home_menu">Menu</string>

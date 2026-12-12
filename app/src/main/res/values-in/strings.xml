@@ -1070,6 +1070,12 @@
     <string name="update_prompt_changelog">Yang baru di GitHub</string>
     <string name="update_prompt_install">Perbarui</string>
     <string name="update_prompt_later">Nanti</string>
+    <string name="update_downloading">Mengunduh versi %1$s. Kamu bisa beralih ke aplikasi lain, unduhan tetap berjalan.</string>
+    <string name="update_failed">Unduhan belum selesai. Periksa koneksi lalu coba lagi.</string>
+    <string name="update_ready">Versi %1$s sudah diunduh dan siap dipasang.</string>
+    <string name="update_retry">Coba lagi</string>
+    <string name="update_install_now">Pasang</string>
+    <string name="update_close">Tutup</string>
     <string name="home_folder_edit">Edit folder</string>
     <string name="home_folders">Folder</string>
     <string name="home_menu">Menu</string>

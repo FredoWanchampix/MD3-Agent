@@ -1084,6 +1084,12 @@
     <string name="update_prompt_changelog">Neuigkeiten auf GitHub</string>
     <string name="update_prompt_install">Aktualisieren</string>
     <string name="update_prompt_later">Später</string>
+    <string name="update_downloading">Version %1$s wird heruntergeladen. Du kannst in andere Apps wechseln, der Download läuft weiter.</string>
+    <string name="update_failed">Der Download wurde nicht abgeschlossen. Prüfe deine Verbindung und versuche es erneut.</string>
+    <string name="update_ready">Version %1$s ist heruntergeladen und bereit zur Installation.</string>
+    <string name="update_retry">Erneut versuchen</string>
+    <string name="update_install_now">Installieren</string>
+    <string name="update_close">Schließen</string>
     <string name="home_folder_edit">Ordner bearbeiten</string>
     <string name="home_folders">Ordner</string>
     <string name="home_menu">Menü</string>
